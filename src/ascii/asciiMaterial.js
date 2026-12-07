@@ -1,0 +1,50 @@
+// Contrat entre une scène 3D et la traduction ASCII.
+// Tout matériau rendu dans la passe ASCII écrit quatre sorties :
+//   0 : (intensité 0–1, ton 0–1, éclat 0–1, couverture 0–1)
+//   1 : poids des catégories 0–3 (palette), multipliés par la couverture
+//   2 : particules orientées (poids, cos 2θ, sin 2θ, « de face », ou 2 = posée à plat) ; zéro sinon
+//   3 : poids des catégories 4–7, multipliés par la couverture
+// asciiOut*() remplissent toutes ces sorties correctement (une sortie non écrite serait indéfinie).
+import * as THREE from 'three';
+
+export const ASCII_OUTPUT_GLSL = /* glsl */ `
+layout(location = 0) out highp vec4 asciiData;
+layout(location = 1) out highp vec4 asciiCat;
+layout(location = 2) out highp vec4 asciiOriented;
+layout(location = 3) out highp vec4 asciiCat2;
+// forme complète : catégories 0–3 (catA) et 4–7 (catB), éclat (halo bref, 0–1)
+void asciiOutX(float intensity, float tone, vec4 catA, vec4 catB, float coverage, float flash) {
+  asciiData = vec4(max(intensity, 0.0), tone, flash, coverage);
+  asciiCat = catA * coverage;
+  asciiCat2 = catB * coverage;
+  asciiOriented = vec4(0.0);
+}
+void asciiOut(float intensity, float tone, vec4 category, float coverage) {
+  asciiOutX(intensity, tone, category, vec4(0.0), coverage, 0.0);
+}
+// catégorie donnée par son indice (0–7)
+void asciiOutCat(float intensity, float tone, int cat, float coverage) {
+  vec4 a = vec4(0.0), b = vec4(0.0);
+  if (cat < 4) a[cat] = 1.0; else b[cat - 4] = 1.0;
+  asciiOutX(intensity, tone, a, b, coverage, 0.0);
+}
+// screenDir : direction de l'axe long à l'écran (pixels) ; face : 1 = vu de face, 0 = de profil,
+// 2 = pétale posé à plat au sol (glyphes plats)
+void asciiOutOriented(float intensity, float tone, vec4 category, vec2 screenDir, float face, float coverage) {
+  asciiData = vec4(max(intensity, 0.0), tone, 0.0, coverage);
+  asciiCat = category * coverage;
+  asciiCat2 = vec4(0.0);
+  float a = atan(screenDir.y, screenDir.x);
+  asciiOriented = vec4(1.0, cos(2.0 * a), sin(2.0 * a), face) * coverage;
+}`;
+
+/** ShaderMaterial GLSL3 branché sur la passe ASCII (le fragment peut appeler asciiOut). */
+export function asciiShaderMaterial({ vertexShader, fragmentShader, uniforms, ...rest }) {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader,
+    fragmentShader: ASCII_OUTPUT_GLSL + '\n' + fragmentShader,
+    uniforms,
+    ...rest,
+  });
+}

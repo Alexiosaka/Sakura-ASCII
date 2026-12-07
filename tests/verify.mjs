@@ -1,0 +1,641 @@
+// Vérification automatique du livrable avec Playwright (bibliothèque) : accepte file://.
+// Utilise l'Edge ou le Chrome installés (playwright-core, aucun navigateur téléchargé).
+//
+//   node tests/verify.mjs smoke            chargement en file:// : console, réseau, pousse, captures
+//   node tests/verify.mjs seeds [n]        vignettes de n graines tirées au hasard (défaut 12)
+//   node tests/verify.mjs portrait         cadrage en 1280×720 et 1920×1080 (site pour PC uniquement)
+//   options : --http (sert via http://127.0.0.1:4173 au lieu de file://), --headed
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const mode = args[0] || 'smoke';
+const useHttp = args.includes('--http');
+const headed = args.includes('--headed');
+const OUT = path.join(root, 'shots', 'verify');
+fs.mkdirSync(OUT, { recursive: true });
+const pageUrl = (seed) => (useHttp ? `http://127.0.0.1:4173/` : pathToFileURL(path.join(root, 'sakura-ascii.html')).href) + (seed ? `#seed=${encodeURIComponent(seed)}` : '');
+
+async function launch() {
+  for (const channel of ['msedge', 'chrome']) {
+    try {
+      return await chromium.launch({ channel, headless: !headed, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
+    } catch { /* essai suivant */ }
+  }
+  throw new Error('Ni Edge ni Chrome trouvés.');
+}
+
+/** Ouvre la page et collecte console + réseau. */
+async function open(browser, { seed, width = 1600, height = 900, reducedMotion = 'no-preference' } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion });
+  const page = await ctx.newPage();
+  const log = { console: [], requests: [], pageErrors: [] };
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) log.console.push(`[${m.type()}] ${m.text()}`); });
+  page.on('pageerror', (e) => log.pageErrors.push(String(e)));
+  page.on('request', (r) => log.requests.push(r.url()));
+  await page.goto(pageUrl(seed));
+  await page.waitForFunction(() => window.__sakura && __sakura.stats.state !== 'generating', null, { timeout: 30000 });
+  // pas de rotation AFK pendant les mesures (elle démarrerait après 30 s sans souris)
+  await page.evaluate(() => { __sakura.afk = false; });
+  return { ctx, page, log };
+}
+
+/**
+ * Masque (ou réaffiche) les éléments d'interface pendant une mesure au pixel près : leurs fondus
+ * (signature, aide, messages) feraient varier les captures. Ils restent dans la page :
+ * visibility: hidden, sans transition, et rien d'autre ne change.
+ */
+async function hideUi(page, on = true) {
+  await page.evaluate((on) => {
+    let st = document.getElementById('test-hide-ui');
+    if (on && !st) {
+      st = document.createElement('style');
+      st.id = 'test-hide-ui';
+      st.textContent = '.hud, #regrow, #afk, #signature { visibility: hidden !important; transition: none !important; animation: none !important; }';
+      document.head.append(st);
+    } else if (!on && st) st.remove();
+  }, on);
+}
+
+async function grow(page) {
+  await page.evaluate(() => { __sakura.finishGrowth(); document.getElementById('help').classList.add('hidden'); });
+  await page.waitForTimeout(600);
+}
+
+function report(name, ok, detail = '') {
+  console.log(`${ok ? 'OK   ' : 'ÉCHEC'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) process.exitCode = 1;
+}
+
+const browser = await launch();
+try {
+  if (mode === 'smoke') {
+    const { page, log, ctx } = await open(browser, { seed: 'sakura' });
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(OUT, 'pousse.png') });
+    await grow(page);
+    await page.screenshot({ path: path.join(OUT, 'adulte.png') });
+    const info = await page.evaluate(() => ({ stats: __sakura.stats, gpu: __sakura.gpu, url: location.href }));
+    const foreign = log.requests.filter((u) => !u.startsWith(useHttp ? 'http://127.0.0.1:4173/' : 'file:') && !u.startsWith('data:'));
+    report(`chargement en ${useHttp ? 'http' : 'file://'}`, info.stats.state !== 'generating', info.url);
+    report('console sans erreur ni avertissement', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    report('aucune requête réseau externe', foreign.length === 0, foreign.join(', ') || `${log.requests.length} requête(s), toutes locales`);
+    report('graine écrite dans l’URL', info.url.includes('#seed=sakura'));
+    console.log(`     GPU : ${info.gpu}`);
+    console.log(`     stats : ${JSON.stringify(info.stats)}`);
+    await ctx.close();
+  } else if (mode === 'seeds') {
+    const n = Number(args[1]) || 12;
+    const seeds = Array.from({ length: n }, () => Math.floor(Math.random() * 2 ** 32).toString(36).slice(-6));
+    const ctxs = await open(browser, { seed: seeds[0], width: 1280, height: 720 });
+    const { page } = ctxs;
+    for (const s of seeds) {
+      await page.evaluate((s) => __sakura.plant(s), s);
+      await page.waitForFunction((s) => __sakura.stats.seed === s && __sakura.stats.state !== 'generating' && __sakura.stats.state !== 'withering', s, { timeout: 30000 });
+      await grow(page);
+      await page.evaluate(() => __sakura.view(20, 75));
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: path.join(OUT, `seed-${s}.png`) });
+    }
+    fs.writeFileSync(path.join(OUT, 'seeds.json'), JSON.stringify(seeds));
+    report(`${n} graines capturées`, true, seeds.join(' '));
+    report('console sans erreur', ctxs.log.console.length === 0, ctxs.log.console.join(' | '));
+    await ctxs.ctx.close();
+  } else if (mode === 'step4') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => __sakura.view(20, 75));
+    // 1. cycle de floraison
+    for (const [p, name] of [[0.05, '1-bourgeons'], [0.18, '2-eclosion'], [0.4, '3-pleine'], [0.72, '4-chute'], [0.93, '5-repos']]) {
+      await page.evaluate((p) => { __sakura.cycles.bloom = p; __sakura.cycles.paused = true; }, p);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(OUT, `floraison-${name}.png`) });
+    }
+    await page.evaluate(() => { __sakura.cycles.bloom = 0.4; });
+    await page.waitForTimeout(1000);
+    // 2. calme de la brise : part des cases qui changent par seconde, souris immobile
+    const cellsChanged = async (ms) => page.evaluate(async (ms) => {
+      const a = __sakura.readCells();
+      await new Promise((r) => setTimeout(r, ms));
+      const b = __sakura.readCells();
+      let ch = 0, ink = 0;
+      for (let i = 0; i < a.glyph.length; i++) { if (a.glyph[i] || b.glyph[i]) ink++; if (a.glyph[i] !== b.glyph[i]) ch++; }
+      return { changed: ch, ink, pct: +(100 * ch / ink).toFixed(1) };
+    }, ms);
+    const calm = await cellsChanged(1000);
+    report('brise seule : cases modifiées en 1 s', true, `${calm.changed} / ${calm.ink} cases encrées (${calm.pct} %)`);
+    // 3. vent souris, brise coupée pour isoler son effet
+    const vp = page.viewportSize();
+    await page.mouse.move(vp.width * 0.25, vp.height * 0.3);
+    // brise et pétales coupés : on isole l'effet de la souris
+    await page.evaluate(() => { __sakura.U.uBreeze.value = 0; __sakura.petalsEnabled = false; __sakura.petals.clear(); });
+    await page.waitForTimeout(600);
+    const still = await cellsChanged(400);
+    // rafale : on balaie la couronne, puis on suit image par image l'écart à l'état de repos.
+    // Attendu : un frisson net, qui s'éteint vite et ne revient pas (aucun rebond).
+    const rest = await page.evaluate(() => Array.from(__sakura.readCells().glyph));
+    let peak = 0;
+    const sweep = [];
+    for (let i = 0; i <= 14; i++) sweep.push([vp.width * (0.3 + i * 0.03), vp.height * (0.3 + 0.008 * i)]);
+    const series = await page.evaluate(async ({ rest, sweep }) => {
+      const out = [];
+      let prev = rest;
+      // n : écart au repos ; a : cases qui ont changé depuis l'image précédente (activité)
+      const diff = () => { const g = __sakura.readCells().glyph; let n = 0, a = 0; for (let k = 0; k < g.length; k++) { if (g[k] !== rest[k]) n++; if (g[k] !== prev[k]) a++; } prev = g; return [n, a]; };
+      const cv = document.getElementById('view');
+      for (const [x, y] of sweep) {
+        cv.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+        const [n, a] = diff();
+        out.push({ n, a, v: __sakura.U.uMouseVel.value.length() });
+      }
+      const t0 = performance.now();
+      while (performance.now() - t0 < 1600) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const [n, a] = diff();
+        out.push({ n, a, after: performance.now() - t0 });
+      }
+      return out;
+    }, { rest, sweep });
+    peak = Math.max(...series.map((s) => s.v || 0));
+    const top = Math.max(...series.map((s) => s.n));
+    const topA = Math.max(...series.map((s) => s.a));
+    const after = series.filter((s) => s.after !== undefined);
+    // activité lissée sur 3 images
+    const act = after.map((s, i) => (s.a + (after[i - 1]?.a ?? s.a) + (after[i + 1]?.a ?? s.a)) / 3);
+    const firstLow = act.findIndex((a) => a <= topA * 0.15);
+    const rebound = firstLow >= 0 ? Math.max(0, ...act.slice(firstLow)) : topA;
+    const at1s = after.filter((s) => s.after > 1000).map((s) => s.a);
+    const settled = after[after.length - 1].n;
+    report('rafale souris : les rameaux frémissent', top > 40, `pointe ${peak.toFixed(2)} m/s, jusqu'à ${top} cases s'écartent du repos (brise coupée : ${still.changed} en 400 ms)`);
+    report('rafale souris : retour au repos sans rebond', firstLow >= 0 && rebound <= topA * 0.35 && Math.max(...at1s) <= 2,
+      `activité max ${topA} cases/image, sous 15 % après ${firstLow >= 0 ? after[firstLow].after.toFixed(0) : '∞'} ms, remontée ensuite ${rebound.toFixed(1)}, ` +
+      `${Math.max(...at1s)} case(s)/image après 1 s ; écart au repos ${top} → ${settled} cases (hystérésis : une case peut se reposer sur le palier voisin)`);
+    await page.screenshot({ path: path.join(OUT, 'vent-souris.png') });
+    // une rafale détache quelques pétales des grappes traversées
+    await page.evaluate(() => { __sakura.petalsEnabled = true; __sakura.petals.clear(); });
+    for (let i = 0; i <= 14; i++) { await page.mouse.move(vp.width * (0.3 + i * 0.03), vp.height * 0.3); await page.waitForTimeout(16); }
+    const detached = await page.evaluate(() => __sakura.petals.count);
+    report('rafale souris : quelques pétales se détachent', detached > 0 && detached < 120, `${detached} pétales`);
+    await page.evaluate(() => { __sakura.petalsEnabled = false; __sakura.petals.clear(); });
+    await page.evaluate((b) => { __sakura.U.uBreeze.value = b; }, 0.35);
+    await page.mouse.move(vp.width * 0.5, vp.height * 0.95);
+    await page.waitForTimeout(1500);
+    const vel2 = await page.evaluate(() => __sakura.U.uMouseVel.value.length());
+    report('le vent souris retombe', vel2 < 0.2, `${vel2.toFixed(3)} m/s après 1,5 s`);
+    // 4. clavier
+    const k = await page.evaluate(() => ({ paused: __sakura.cycles.paused }));
+    await page.evaluate(() => { __sakura.cycles.paused = false; });
+    await page.keyboard.press(' ');
+    await page.keyboard.press('+'); await page.keyboard.press('+');
+    await page.keyboard.press('b');
+    const s = await page.evaluate(() => ({ paused: __sakura.cycles.paused, speed: __sakura.cycles.speed, phase: __sakura.cycles.bloomPhaseName, notice: document.getElementById('notice').textContent }));
+    report('clavier espace / + / B', s.paused === true && s.speed === 4 && s.phase === 'chute des pétales', JSON.stringify(s));
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'step5') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; });
+    await page.waitForTimeout(800);
+    const vp = page.viewportSize();
+    // 1. clic dans le ciel : secousse + pluie
+    await page.mouse.click(vp.width * 0.08, vp.height * 0.12);
+    const s1 = await page.evaluate(() => __sakura.stats);
+    report('clic hors branche : secousse + pluie', s1.lastClick === 'shake' && s1.petals > 150, `${s1.petals} pétales`);
+    for (const ms of [500, 1300, 2500]) {
+      await page.waitForTimeout(ms === 500 ? 500 : ms - (ms === 1300 ? 500 : 1300));
+      await page.screenshot({ path: path.join(OUT, `pluie-${ms}ms.png`) });
+    }
+    // 2. suite de captures rapprochées pour voir la culbute d'un même pétale
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(90); await page.screenshot({ path: path.join(OUT, `culbute-${i}.png`) }); }
+    // 3. accumulation au sol
+    await page.waitForTimeout(6000);
+    const s3 = await page.evaluate(() => __sakura.stats);
+    await page.screenshot({ path: path.join(OUT, 'sol.png') });
+    report('accumulation au sol', s3.petalsGround > 50, `${s3.petalsGround} au sol, ${s3.petalsAir} en l'air`);
+    // 4. pluie au maximum : clics répétés jusqu'à remplir le réservoir
+    let frames = [];
+    for (let i = 0; i < 14; i++) {
+      await page.mouse.click(vp.width * (0.1 + 0.05 * (i % 3)), vp.height * 0.15);
+      await page.waitForTimeout(250);
+    }
+    const perf = await page.evaluate(async () => {
+      const t = [];
+      let last = performance.now();
+      await new Promise((res) => { let n = 0; const f = (now) => { t.push(now - last); last = now; if (++n < 120) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+      t.sort((a, b) => a - b);
+      return { median: t[t.length >> 1], p95: t[Math.floor(t.length * 0.95)], stats: __sakura.stats };
+    });
+    await page.screenshot({ path: path.join(OUT, 'pluie-max.png') });
+    report('pluie au maximum', perf.stats.petals >= 2000, `${perf.stats.petals} pétales, simulation ${perf.stats.petalMs} ms/image, rAF médiane ${perf.median.toFixed(1)} ms, p95 ${perf.p95.toFixed(1)} ms, FPS app ${perf.stats.fps.toFixed(0)}`);
+    // 5. éclosion sur une branche nue (phase repos)
+    await page.evaluate(() => { __sakura.petals.clear(); __sakura.cycles.bloom = 0.93; });
+    await page.waitForTimeout(1200);
+    const target = await page.evaluate(() => {
+      const t = __sakura.tree.data;
+      // un rameau fin, bien visible : le plus à gauche à l'écran parmi les nœuds fins
+      let best = null;
+      t.nodes.forEach((n, i) => {
+        if (n.r > 0.025 || n.kind < 2) return;
+        const s = __sakura.screenOf(...n.p);
+        if (!best || s.x < best.x) best = { ...s, i };
+      });
+      return best;
+    });
+    await page.screenshot({ path: path.join(OUT, 'eclosion-avant.png') });
+    await page.mouse.click(target.x + 1, target.y + 1);
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: path.join(OUT, 'eclosion-apres.png') });
+    const s5 = await page.evaluate(() => __sakura.stats);
+    report('clic près d’une branche nue : éclosion', s5.lastClick === 'bloom', `cible (${target.x.toFixed(0)}, ${target.y.toFixed(0)})`);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'step6') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.cycles.paused = true; __sakura.cycles.bloom = 0.4; });
+    for (const [d, name] of [[0.03, '1-aube'], [0.25, '2-jour'], [0.5, '3-crepuscule'], [0.78, '4-nuit']]) {
+      for (const az of [20, 200]) {
+        await page.evaluate(([d, az]) => { __sakura.cycles.day = d; __sakura.view(az, 75); }, [d, az]);
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(OUT, `jour-${name}-${az}.png`) });
+      }
+    }
+    await page.evaluate(() => { __sakura.cycles.day = 0.2; });
+    await page.keyboard.press('n');
+    const ph = await page.evaluate(() => __sakura.cycles.dayPhaseName);
+    report('touche N : phase suivante', ph === 'crépuscule', ph);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'stability') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1600, height: 900 });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; __sakura.cycles.day = 0.25; });
+    await page.waitForTimeout(2500); // la caméra s'immobilise
+    // 1. tout figé : deux captures successives identiques au pixel près (interface masquée)
+    await hideUi(page);
+    await page.evaluate(() => __sakura.freeze(true));
+    await page.waitForTimeout(400);
+    const a = await page.screenshot();
+    await page.waitForTimeout(700);
+    const b = await page.screenshot();
+    report('tout figé : diff de pixels nul', a.equals(b), `${a.length} octets comparés`);
+    await page.evaluate(() => __sakura.freeze(false));
+    await hideUi(page, false);
+    // 2. animation en marche (brise, herbe, cycles ×1), sans pétales ni souris :
+    //    aucune case des zones immobiles (tronc sous 0,9 m, ciel vide) ne change sur 150 images
+    // la lecture GPU de la grille à chaque image ralentit le rendu : on fige la qualité automatique pendant la mesure
+    await page.evaluate(() => { __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
+    await page.waitForTimeout(1000);
+    const ssBefore = await page.evaluate(() => __sakura.supersample);
+    const measureStill = (pauseCycles) => page.evaluate(async (pauseCycles) => {
+      __sakura.cycles.paused = pauseCycles;
+      await new Promise((res) => setTimeout(res, 500));
+      const R = __sakura.readCells();
+      const { cols, rows } = R;
+      const at = (c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? -1 : r * cols + c);
+      // axe du tronc entre 0 et 0,9 m (longueur depuis la racine < 0,9 : flexion nulle)
+      const tn = __sakura.tree.data.nodes.filter((n) => n.kind === 0 && !n.root && n.path < 0.9);
+      const axis = new Map(); // ligne → colonne de l'axe
+      for (const n of tn) { const c = __sakura.cellOf(...n.p); axis.set(c.row, c.col); }
+      const rowsT = [...axis.keys()].sort((a, b) => a - b);
+      const trunk = [], edge = [], sky = [];
+      const isWood = (c, r) => { const k = at(c, r); return k >= 0 && R.glyph[k] && R.cat[k] === 1; };
+      // tronc : sur chaque ligne, la rangée de bois continue autour de l'axe ;
+      // cœur = rangée privée d'une case à chaque bord ; bords = les deux cases extrêmes.
+      // On saute les 2 lignes au contact du sol (l'herbe y touche le bois).
+      for (const r of rowsT.slice(2)) {
+        const ac = axis.get(r);
+        if (!isWood(ac, r)) continue;
+        let l = ac, h = ac;
+        while (isWood(l - 1, r)) l--;
+        while (isWood(h + 1, r)) h++;
+        for (let c = l; c <= h; c++) (c === l || c === h ? edge : trunk).push(at(c, r));
+      }
+      // ligne d'horizon à l'écran : au-dessous, le sol (l'herbe y ondule exprès) ; au-dessus, le ciel
+      const az = (__sakura.cameraState.az * Math.PI) / 180, t = __sakura.tree.data;
+      const tx = (t.bbMin[0] + t.bbMax[0]) / 2, tz = (t.bbMin[2] + t.bbMax[2]) / 2;
+      const horizonRow = __sakura.cellOf(tx - 1000 * Math.sin(az), 0, tz - 1000 * Math.cos(az)).row;
+      for (let r = horizonRow + 2; r < rows; r++) for (let c = 0; c < cols; c++) {
+        // ciel vide : case vide entourée de cases vides sur 2 de rayon
+        let empty = true;
+        for (let dr = -2; dr <= 2 && empty; dr++) for (let dc = -2; dc <= 2; dc++) { const k = at(c + dc, r + dr); if (k >= 0 && R.glyph[k]) { empty = false; break; } }
+        if (empty) sky.push(at(c, r));
+      }
+      // on compte les cases qui ont changé au moins une fois (pas chaque image)
+      const changedT = new Set(), changedE = new Set(), changedS = new Set(), detail = [];
+      let anyChanges = 0, prev = R;
+      const toggles = new Uint16Array(R.glyph.length);
+      for (let f = 0; f < 150; f++) {
+        await new Promise((res) => requestAnimationFrame(res));
+        const C = __sakura.readCells();
+        for (const k of trunk) if (C.glyph[k] !== R.glyph[k]) { if (!changedT.has(k)) detail.push(`${R.chars[R.glyph[k] - 1] ?? ' '}${R.cat[k]}→${C.chars[C.glyph[k] - 1] ?? ' '}${C.cat[k]} @${k % cols},${Math.floor(k / cols)}`); changedT.add(k); }
+        for (const k of edge) if (C.glyph[k] !== R.glyph[k]) changedE.add(k);
+        for (const k of sky) if (C.glyph[k] !== R.glyph[k]) changedS.add(k);
+        for (let k = 0; k < C.glyph.length; k++) if (C.glyph[k] !== prev.glyph[k]) { anyChanges++; toggles[k]++; }
+        prev = C;
+      }
+      return { trunk: trunk.length, edge: edge.length, sky: sky.length, trunkChanges: changedT.size, edgeChanges: changedE.size, skyChanges: changedS.size, perFrame: +(anyChanges / 150).toFixed(1), cells: cols * rows, detail: detail.join(' '),
+        // scintillement : une case qui change 8 fois ou plus en 150 images (2,5 s) clignote
+        flicker: toggles.reduce((n, v) => n + (v >= 8 ? 1 : 0), 0) };
+    }, pauseCycles);
+    const res = await measureStill(true);
+    const withCycles = await measureStill(false);
+    report('brise + herbe en marche (cycles en pause) : cœur du tronc immobile', res.trunk > 10 && res.trunkChanges === 0, `${res.trunk} cases surveillées, ${res.trunkChanges} ont changé ${res.detail}`);
+    console.log(`     bords du tronc (bois + herbe qui ondule derrière) : ${res.edgeChanges} / ${res.edge} cases ont changé au moins une fois en 150 images`);
+    report('brise + herbe en marche (cycles en pause) : ciel vide immobile', res.sky > 500 && res.skyChanges === 0, `${res.sky} cases surveillées, ${res.skyChanges} ont changé`);
+    console.log(`     avec le cycle jour/nuit en marche (×1) : ${withCycles.trunkChanges} / ${withCycles.trunk} cases du cœur du tronc ont changé une fois (la lumière tourne), ciel ${withCycles.skyChanges} / ${withCycles.sky}`);
+    report('aucune case ne clignote (≥ 8 changements en 2,5 s)', res.flicker === 0, `${res.flicker} case(s)`);
+    console.log(`     sur-échantillonnage ${ssBefore} → ${await page.evaluate(() => __sakura.supersample)}`);
+    console.log(`     pour info : ${res.perFrame} cases changent par image en moyenne sur ${res.cells} (brise + herbe + cycles)`);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'perf') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1920, height: 1080 });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; });
+    const measure = () => page.evaluate(async () => {
+      const t = []; let last = performance.now();
+      await new Promise((res) => { let n = 0; const f = (now) => { t.push(now - last); last = now; if (++n < 300) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
+      t.shift(); t.sort((x, y) => x - y);
+      const s = __sakura.stats;
+      return { median: t[t.length >> 1], p95: t[Math.floor(t.length * 0.95)], worst: t[t.length - 1], petals: s.petals, petalMs: s.petalMs, cpuMs: s.cpuMs, cols: s.cols, rows: s.rows };
+    });
+    const calm = await measure();
+    report('1920×1080 au calme', calm.p95 < 34, `rAF médiane ${calm.median.toFixed(1)} ms, p95 ${calm.p95.toFixed(1)} ms, pire ${calm.worst.toFixed(1)} ms, grille ${calm.cols}×${calm.rows}`);
+    const vp = page.viewportSize();
+    for (let i = 0; i < 16; i++) { await page.mouse.click(vp.width * (0.08 + 0.04 * (i % 4)), vp.height * 0.12); await page.waitForTimeout(150); }
+    const rain = await measure();
+    report('1920×1080 pluie au maximum', rain.p95 < 34, `${rain.petals} pétales, rAF médiane ${rain.median.toFixed(1)} ms, p95 ${rain.p95.toFixed(1)} ms, pire ${rain.worst.toFixed(1)} ms, simulation ${rain.petalMs} ms, CPU image ${rain.cpuMs.toFixed(1)} ms`);
+    await page.screenshot({ path: path.join(OUT, 'perf-1080-pluie.png') });
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    console.log(`     GPU : ${await page.evaluate(() => __sakura.gpu)}`);
+    await ctx.close();
+  } else if (mode === 'a11y') {
+    // mouvement réduit (PC 1280×720 : le site ne vise pas le mobile)
+    const { page, ctx, log } = await open(browser, { seed: 'hanami', width: 1280, height: 720, reducedMotion: 'reduce' });
+    await page.waitForTimeout(2500);
+    const s = await page.evaluate(() => __sakura.stats);
+    report('mouvement réduit : pousse quasi instantanée', s.state === 'grown', s.state);
+    await page.screenshot({ path: path.join(OUT, 'mouvement-reduit.png') });
+    await page.mouse.click(30, 120);
+    const sh = await page.evaluate(() => __sakura.U.uShake.value.length());
+    report('mouvement réduit : pas de secousse', sh === 0, `secousse ${sh}`);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'config') {
+    // réglages cassés : la page doit démarrer avec les défauts et afficher un message discret
+    const src = fs.readFileSync(path.join(root, 'sakura-ascii.html'), 'utf8');
+    const glyphLine = 'PETAL_GLYPHS: ["-", "\\\\", "|", "/", "~", "*"]';
+    if (!src.includes(glyphLine)) throw new Error('ligne PETAL_GLYPHS introuvable');
+    const cases = [
+      ['erreur-de-syntaxe', src.replace('FONT_SIZE: 12,', 'FONT_SIZE: 12')],
+      ['valeurs-invalides', src.replace(glyphLine, 'PETAL_GLYPHS: ["-", "\\~", "|", "/", "~", "*", "x"]').replace('GLOW: 0.35,', 'GLOW: "fort",')],
+    ];
+    for (const [label, html] of cases) {
+      const f = path.join(OUT, `config-${label}.html`);
+      fs.writeFileSync(f, html);
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      const page = await ctx.newPage();
+      await page.goto(pathToFileURL(f).href + '#seed=sakura');
+      await page.waitForFunction(() => window.__sakura && __sakura.stats.state !== 'generating', null, { timeout: 30000 });
+      await page.waitForTimeout(800);
+      const notice = await page.evaluate(() => { const n = document.getElementById('notice'); return n.hidden ? '' : n.textContent; });
+      await page.screenshot({ path: path.join(OUT, `config-${label}.png`) });
+      report(`réglages : ${label} → défauts + message`, notice.length > 0, notice);
+      await ctx.close();
+    }
+  } else if (mode === 'controls') {
+    const { page, ctx, log } = await open(browser, { seed: 'partage' });
+    await grow(page);
+    const nodesA = await page.evaluate(() => __sakura.stats.nodes);
+    // R : nouvel arbre, nouvelle graine dans l'URL
+    await page.keyboard.press('r');
+    await page.waitForFunction(() => __sakura.stats.seed !== 'partage' && __sakura.stats.state === 'growing', null, { timeout: 20000 });
+    const seedR = await page.evaluate(() => __sakura.stats.seed);
+    report('touche R : nouvel arbre', seedR !== 'partage' && (await page.evaluate(() => location.hash)).includes(seedR), seedR);
+    // bouton discret
+    await page.click('#regrow');
+    await page.waitForFunction((s) => __sakura.stats.seed !== s && __sakura.stats.state === 'growing', seedR, { timeout: 20000 });
+    report('bouton « nouvel arbre »', true, await page.evaluate(() => __sakura.stats.seed));
+    // graine partagée : revenir à #seed=partage redonne le même arbre
+    await page.evaluate(() => { location.hash = '#seed=partage'; });
+    await page.waitForFunction(() => __sakura.stats.seed === 'partage' && __sakura.stats.state !== 'generating' && __sakura.stats.state !== 'withering', null, { timeout: 20000 });
+    report('#seed= partagé → même arbre', (await page.evaluate(() => __sakura.stats.nodes)) === nodesA, `${nodesA} nœuds`);
+    await grow(page);
+    // glisser : la caméra tourne ; molette : zoom borné
+    const vp = page.viewportSize();
+    const camPos = () => page.evaluate(() => { const c = __sakura.cameraState; return c; });
+    const before = await camPos();
+    await page.mouse.move(vp.width * 0.5, vp.height * 0.5);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(vp.width * 0.5 + i * 25, vp.height * 0.5);
+    await page.mouse.up();
+    await page.waitForTimeout(800);
+    const after = await camPos();
+    report('glisser : la caméra tourne', Math.abs(after.az - before.az) > 10, `azimut ${before.az.toFixed(0)}° → ${after.az.toFixed(0)}°`);
+    for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(20); }
+    await page.waitForTimeout(800);
+    const zin = await camPos();
+    for (let i = 0; i < 40; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(20); }
+    await page.waitForTimeout(800);
+    const zout = await camPos();
+    report('molette : zoom dans les limites', zin.dist >= zin.min - 0.01 && zout.dist <= zout.max + 0.01 && zout.dist > zin.dist, `${zin.dist.toFixed(1)} m ↔ ${zout.dist.toFixed(1)} m (bornes ${zin.min.toFixed(1)}–${zout.max.toFixed(1)})`);
+    // F et H
+    await page.keyboard.press('f');
+    await page.waitForTimeout(700);
+    const fps = await page.evaluate(() => { const e = document.getElementById('fps'); return e.hidden ? '' : e.textContent; });
+    report('touche F : compteur FPS', fps.includes('fps'), fps.trim());
+    const helpHidden0 = await page.evaluate(() => document.getElementById('help').classList.contains('hidden'));
+    await page.keyboard.press('h');
+    const helpHidden1 = await page.evaluate(() => document.getElementById('help').classList.contains('hidden'));
+    report('touche H : aide', helpHidden0 !== helpHidden1, `masquée ${helpHidden0} → ${helpHidden1}`);
+    await page.screenshot({ path: path.join(OUT, 'controles-fps-aide.png') });
+    // redimensionnement à chaud
+    const g0 = await page.evaluate(() => `${__sakura.stats.cols}×${__sakura.stats.rows}`);
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.waitForTimeout(600);
+    const g1 = await page.evaluate(() => `${__sakura.stats.cols}×${__sakura.stats.rows}`);
+    await page.screenshot({ path: path.join(OUT, 'redimensionne-1000x700.png') });
+    report('redimensionnement : la grille suit', g0 !== g1, `${g0} → ${g1}`);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'afk') {
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    const vp = page.viewportSize();
+    await page.mouse.move(vp.width * 0.5, vp.height * 0.95);
+    // suit l'azimut image par image pendant ms millisecondes
+    const track = (ms) => page.evaluate(async (ms) => {
+      const out = []; const t0 = performance.now(); let last = t0;
+      while (performance.now() - t0 < ms) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const now = performance.now();
+        const c = __sakura.cameraState;
+        // appDt : durée de l'image vue par l'application (celle qui fait avancer la rotation)
+        out.push({ t: now - t0, dt: now - last, appDt: Math.min(100, __sakura.stats.frameMs), az: c.az, dist: c.dist, speed: __sakura.afkState.speed });
+        last = now;
+      }
+      return out;
+    }, ms);
+    const stepsOf = (s) => s.slice(1).map((p, i) => { let d = p.az - s[i].az; if (d > 180) d -= 360; if (d < -180) d += 360; return Math.abs(d); });
+    // 1. automatique : délai court pour le test, puis démarrage progressif
+    await page.evaluate(() => { __sakura.view(20, 78); __sakura.afkSeconds = 2; __sakura.afk = true; });
+    await page.waitForTimeout(800);
+    const wait = await track(1000);
+    const startRamp = await track(4500);
+    const st = stepsOf(startRamp);
+    const stable0 = stepsOf(wait).every((d) => d < 1e-3);
+    const vMax = Math.max(...startRamp.map((s) => s.speed));
+    report('AFK auto : rien avant le délai', stable0, `azimut ${wait[0].az.toFixed(2)}° → ${wait[wait.length - 1].az.toFixed(2)}°`);
+    const firstMove = startRamp.findIndex((s) => s.speed > 0.05);
+    // chaque pas d'angle doit correspondre à la vitesse du moment × la durée de l'image : une image
+    // lente du navigateur fait un grand pas sans être un à-coup ; un saut de caméra, lui, dépasserait.
+    // La vitesse commandée, elle, doit monter sans sauter.
+    const excess = st.map((d, i) => d - (startRamp[i + 1].speed * startRamp[i + 1].appDt / 1000) * 1.3 - 0.02);
+    const speeds = startRamp.map((s) => s.speed);
+    const smoothStart = excess.every((e) => e <= 0) && speeds.every((v, i) => i === 0 || v - speeds[i - 1] <= 0.6);
+    report('AFK auto : démarrage progressif', firstMove >= 0 && vMax > 3 && smoothStart && st[Math.max(0, firstMove)] < 0.05,
+      `vitesse 0 → ${vMax.toFixed(2)}°/s, pas maximal ${Math.max(...st).toFixed(3)}°/image (image la plus longue ${Math.max(...startRamp.map((s) => s.appDt)).toFixed(0)} ms), écart maximal au pas attendu ${Math.max(...excess).toFixed(3)}°`);
+    // 2. un mouvement de souris rend la main : arrêt progressif, sans saut
+    await page.mouse.move(vp.width * 0.52, vp.height * 0.94);
+    // (le délai de test étant de 2 s, la rotation reprendrait ensuite : on observe 1,6 s)
+    const stop = await track(1600);
+    const sp = stepsOf(stop);
+    const dists = stop.map((s) => s.dist);
+    const tStop = stop.find((s) => s.speed === 0)?.t;
+    report('AFK auto : la souris rend la main, sans saut', tStop !== undefined && Math.max(...sp) <= Math.max(...st) * 1.05 && Math.max(...dists) - Math.min(...dists) < 0.01,
+      `vitesse ${stop[0].speed.toFixed(2)}°/s → arrêt en ${tStop?.toFixed(0)} ms, pas maximal ${Math.max(...sp).toFixed(3)}°/image, distance constante`);
+    // 3. manuel : le bouton lance la rotation et bloque tout le reste
+    await page.evaluate(() => { __sakura.afkSeconds = 30; });
+    await page.click('#afk');
+    const before = await page.evaluate(() => ({ seed: __sakura.stats.seed, paused: __sakura.cycles.paused, speed: __sakura.cycles.speed, day: __sakura.cycles.dayPhaseName, bloom: __sakura.cycles.bloomPhaseName, lastClick: __sakura.stats.lastClick, pressed: document.getElementById('afk').getAttribute('aria-pressed'), label: document.getElementById('afk').textContent }));
+    await page.waitForTimeout(2500);
+    for (const k of ['r', ' ', '+', '-', 'n', 'b']) await page.keyboard.press(k);
+    await page.mouse.click(vp.width * 0.08, vp.height * 0.12);
+    const d0 = (await page.evaluate(() => __sakura.cameraState)).dist;
+    for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(20); }
+    await page.mouse.move(vp.width * 0.3, vp.height * 0.4); await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(vp.width * 0.3 + i * 30, vp.height * 0.4);
+    await page.mouse.up();
+    for (let i = 0; i <= 12; i++) { await page.mouse.move(vp.width * (0.3 + i * 0.03), vp.height * 0.3); await page.waitForTimeout(16); }
+    await page.click('#regrow', { force: true }).catch(() => {});
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => ({ seed: __sakura.stats.seed, paused: __sakura.cycles.paused, speed: __sakura.cycles.speed, day: __sakura.cycles.dayPhaseName, bloom: __sakura.cycles.bloomPhaseName, lastClick: __sakura.stats.lastClick, gust: __sakura.U.uGust.value.reduce((s, g) => s + g.w, 0), rot: __sakura.afkState.speed }));
+    const d1 = (await page.evaluate(() => __sakura.cameraState)).dist;
+    report('AFK manuel : bouton actif et visible', before.pressed === 'true' && before.label.includes('actif'), before.label);
+    report('AFK manuel : touches, clics, molette, glisser, vent et nouvel arbre bloqués',
+      after.seed === before.seed && after.paused === before.paused && after.speed === before.speed && after.day === before.day && after.bloom === before.bloom && after.lastClick === before.lastClick && Math.abs(d1 - d0) < 0.05 && after.gust === 0,
+      JSON.stringify({ avant: before, après: after, dist: [d0.toFixed(2), d1.toFixed(2)] }));
+    report('AFK manuel : la caméra tourne', after.rot > 3, `${after.rot.toFixed(2)}°/s`);
+    await page.mouse.move(vp.width * 0.6, vp.height * 0.6);
+    await page.waitForTimeout(1200);
+    const still = await page.evaluate(() => __sakura.afkState);
+    report('AFK manuel : la souris ne le quitte pas', still.manual && still.speed > 3, JSON.stringify(still));
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(2000);
+    const out = await page.evaluate(() => ({ s: __sakura.afkState, pressed: document.getElementById('afk').getAttribute('aria-pressed'), regrow: document.getElementById('regrow').disabled }));
+    report('AFK manuel : Échap rend la main', !out.s.manual && out.s.speed === 0 && out.pressed === 'false' && !out.regrow, JSON.stringify(out));
+    await page.click('#afk'); await page.waitForTimeout(300); await page.click('#afk');
+    report('AFK manuel : le bouton le quitte aussi', !(await page.evaluate(() => __sakura.afkState.manual)));
+    await page.screenshot({ path: path.join(OUT, 'afk.png') });
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'seed') {
+    // graine modifiable : double-clic → champ, Entrée plante, Échap / clic ailleurs annule,
+    // aucun raccourci pendant la saisie, saisie invalide refusée, bloquée en mode AFK manuel
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    const vp = page.viewportSize();
+    const snap = () => page.evaluate(() => ({
+      seed: __sakura.stats.seed, paused: __sakura.cycles.paused, speed: __sakura.cycles.speed, day: __sakura.cycles.dayPhaseName,
+      bloom: __sakura.cycles.bloomPhaseName, fps: !document.getElementById('fps').hidden, help: document.getElementById('help').classList.contains('hidden'),
+      lastClick: __sakura.stats.lastClick, hash: location.hash, editing: __sakura.hud.editingSeed,
+    }));
+    const inputState = () => page.evaluate(() => {
+      const i = document.querySelector('#seed input');
+      return i ? { value: i.value, focused: document.activeElement === i, selStart: i.selectionStart, selEnd: i.selectionEnd, invalid: i.classList.contains('invalid'), hint: document.querySelector('#seed .seed-hint').textContent } : null;
+    });
+    await page.dblclick('#seed');
+    const opened = await inputState();
+    report('double-clic : champ éditable, graine sélectionnée', opened && opened.focused && opened.value === 'sakura' && opened.selStart === 0 && opened.selEnd === 6, JSON.stringify(opened));
+    const s0 = await snap();
+    // toutes les lettres de raccourci, plus espace, + et -
+    await page.keyboard.type('r bnfh+-=?');
+    const s1 = await snap();
+    report('saisie : aucun raccourci déclenché (R, Espace, +, -, N, B, F, H)',
+      ['seed', 'paused', 'speed', 'day', 'bloom', 'fps', 'help', 'hash'].every((k) => s0[k] === s1[k]) && s1.editing, JSON.stringify({ avant: s0, après: s1 }));
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('hz543u');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => __sakura.stats.seed === 'hz543u', null, { timeout: 10000 }).catch(() => {});
+    const s2 = await snap();
+    report('Entrée : l’arbre de la graine pousse, URL à jour', s2.seed === 'hz543u' && s2.hash === '#seed=hz543u' && !s2.editing && (await page.evaluate(() => document.querySelector('#seed').textContent)) === 'graine hz543u', JSON.stringify(s2));
+    // Échap annule
+    await page.dblclick('#seed');
+    await page.keyboard.type('autre');
+    await page.keyboard.press('Escape');
+    const s3 = await snap();
+    report('Échap : annule', s3.seed === 'hz543u' && !s3.editing && s3.hash === '#seed=hz543u');
+    // clic ailleurs : annule, sans secouer l'arbre
+    await page.evaluate(() => { __sakura.finishGrowth(); });
+    await page.dblclick('#seed');
+    await page.keyboard.type('encore');
+    const before = await snap();
+    await page.mouse.click(vp.width * 0.08, vp.height * 0.12);
+    await page.waitForTimeout(150);
+    const s4 = await snap();
+    // contre-épreuve : le même clic, sans saisie ouverte, secoue bien l'arbre
+    await page.mouse.click(vp.width * 0.08, vp.height * 0.12);
+    const s4b = await snap();
+    report('clic ailleurs : annule, sans secousse', s4.seed === 'hz543u' && !s4.editing && s4.lastClick === before.lastClick && s4b.lastClick === 'shake', JSON.stringify({ lastClick: [before.lastClick, s4.lastClick, s4b.lastClick] }));
+    // saisies invalides : vide, trop longue → refusées, le champ reste ouvert
+    await page.dblclick('#seed');
+    await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+    const empty = await inputState();
+    await page.keyboard.type('x'.repeat(33));
+    await page.keyboard.press('Enter');
+    const long = await inputState();
+    await page.screenshot({ path: path.join(OUT, 'graine-refusee.png'), clip: { x: vp.width - 700, y: 0, width: 700, height: 80 } });
+    const s5 = await snap();
+    report('saisie invalide refusée avec un retour discret', empty?.invalid && empty.hint.includes('vide') && long?.invalid && long.hint.includes('32') && s5.seed === 'hz543u', JSON.stringify({ empty, long: { ...long, value: long?.value.length } }));
+    await page.keyboard.press('Escape');
+    // mode AFK manuel : double-clic bloqué (open() coupe l'AFK pour les mesures : on le réautorise)
+    await page.evaluate(() => { __sakura.afk = true; });
+    await page.click('#afk');
+    report('mode AFK manuel actif', await page.evaluate(() => __sakura.afkState.manual));
+    await page.dblclick('#seed', { force: true });
+    const afkEdit = await snap();
+    report('mode AFK manuel : double-clic bloqué', !afkEdit.editing && !(await inputState()));
+    await page.keyboard.press('Escape');
+    // la saisie ouverte se referme si l'on passe en mode AFK
+    await page.dblclick('#seed');
+    await page.click('#afk');
+    report('passage en mode AFK : la saisie se referme', !(await snap()).editing);
+    await page.keyboard.press('Escape');
+    await page.dblclick('#seed');
+    await page.screenshot({ path: path.join(OUT, 'graine-saisie.png'), clip: { x: vp.width - 700, y: 0, width: 700, height: 80 } });
+    await page.keyboard.press('Escape');
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'portrait') {
+    for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+      const { page, ctx, log } = await open(browser, { seed: 'yoshino', width: w, height: h });
+      await grow(page);
+      for (const az of [20, 200]) {
+        await page.evaluate((az) => __sakura.view(az, 75), az);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(OUT, `cadrage-${w}x${h}-${az}.png`) });
+      }
+      report(`cadrage ${w}×${h}`, log.console.length === 0, log.console.join(' | '));
+      await ctx.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

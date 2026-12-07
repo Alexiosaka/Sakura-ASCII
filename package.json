@@ -1,0 +1,21 @@
+{
+  "name": "sakura-ascii",
+  "private": true,
+  "type": "module",
+  "description": "Cerisier procédural en 3D rendu en ASCII, livré en un seul fichier HTML.",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "test": "node tests/determinism.mjs && node tests/crown.mjs",
+    "serve": "node tools/serve.mjs",
+    "verify": "node tests/verify.mjs",
+    "compare": "node tests/compare.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2"
+  }
+}

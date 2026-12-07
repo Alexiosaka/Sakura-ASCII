@@ -1,0 +1,161 @@
+# Sakura ASCII — notes de passation (session du 7 décembre 2026)
+
+Cette session est la première de deux. La suivante refondra le **rendu ASCII** (finesse de la grille,
+rampes et choix des caractères, nuances de couleur) à partir de nouvelles références (`Référence/`).
+Ici on n'a touché **ni la taille des cases ni les rampes** : seulement la géométrie, la densité et le comportement.
+
+## 1. État du projet
+
+- Livrable : `sakura-ascii.html` (≈ 654 Ko), un seul fichier, s'ouvre en `file://`, PC uniquement
+  (le portrait 375 px est abandonné, voir la mémoire du projet).
+- Sources : `src/` (bundle esbuild, three.js 0.187 inclus), réglages lisibles `src/config.js` copiés tels quels
+  en tête du HTML, gabarit `src/index.template.html` (CSS, HUD, signature).
+- Construction : `npm run build` (ou `npm run dev` pour surveiller). Le build vérifie maintenant que
+  `src/config.js` et `src/config/defaults.js` ont **les mêmes clés et des types compatibles** ; des valeurs
+  différentes sont acceptées et simplement listées (`[build] réglages différents des défauts (accepté) : …`).
+- Tests (tous OK en fin de session, Edge headless, Intel UHD 630) :
+  - `npm test` : déterminisme des arbres, couronnes d'un seul tenant (300 graines).
+  - `node tests/verify.mjs <mode>` avec `smoke`, `stability`, `perf`, `step4`, `step5`, `step6`, `a11y`,
+    `config`, `controls`, `afk`, `seed` (nouveau), `seeds [n]`, `portrait`.
+  - `node tests/compare.mjs <html> <dossier>` : captures avant/après, toujours dans les mêmes conditions
+    (1600×900, graine `sakura`, adulte, pleine floraison, cycles en pause, signature masquée).
+  - `node tools/quick-shots.mjs <html> <dossier> [graine]` (nouveau) : 8 captures rapides du sol et du paysage,
+    plus la densité d'encre par bande de 10 % de hauteur et l'histogramme des glyphes d'herbe en bas d'écran.
+- Mesures : 0 case qui clignote (stabilité), 60 FPS (rAF médiane 16,7 ms, p95 16,8 ms) en 1920×1080 pendant
+  une pluie de 2 300 pétales.
+
+## 2. Ce qui a changé cette session
+
+1. **Graine modifiable** (`src/hud.js`, `src/scene/seed.js`, `src/main.js`, CSS du gabarit).
+   Double-clic sur « graine xxxxxx » (ou focus + Entrée/F2) → champ de saisie, graine sélectionnée.
+   Entrée plante la graine (si elle a changé) et met `#seed=` à jour ; Échap, perte du focus ou clic ailleurs
+   annule, et ce clic ne secoue pas l'arbre. Tant que le champ est ouvert, le gestionnaire des raccourcis ignore
+   toute touche venant d'un champ de saisie. Validation `checkSeed()` : 1 à 32 caractères (`SEED_MAX_LENGTH`),
+   espaces de bord retirés, pas de caractères de contrôle ; refus = soulignement ocre, petit tremblement
+   (coupé si mouvement réduit) et message à gauche (« graine vide · », « 32 caractères au plus · »), champ
+   laissé ouvert. Bloqué en mode AFK manuel ; activer le mode AFK referme une saisie en cours.
+   Une graine plus longue que 32 caractères lue dans un lien `#seed=` est tronquée (avant : 64).
+2. **Montagnes posées sur la plaine** (`src/scene/landscape.js`, `src/scene/ground.js`).
+   - Cause : l'herbe disparaissait vers 30 m et le corps des reliefs s'effaçait 3 à 4 lignes sous la crête,
+     d'où une bande vide de 10 à 13 lignes entre leur pied et l'herbe.
+   - Reliefs : crête inchangée + **corps plein** jusqu'au pied (intensité `BODY = 0.3`, au milieu du palier
+     « . » de `RAMP_LANDSCAPE`, donc aucune case qui hésite entre deux paliers), un peu plus bleu (ton + 0,35).
+   - Sol : l'herbe continue, de plus en plus clairsemée, **jusqu'à l'anneau des collines** (fondu 41 → 44 m) ;
+     la plaine lointaine reçoit au moins `0,85 × lumière du ciel` (nouvel uniform `uSkyLight` du sol, comme le
+     paysage) pour ne pas s'éteindre avant les collines au crépuscule.
+3. **Premier plan allégé** (`src/scene/ground.js`). Deux tailles de touffes (grille irrégulière, présence, taille,
+   orientation et hauteur tirées au hasard, ancrées au sol), sur un fond d'herbe rase (`'`) clairsemée à
+   l'échelle de 0,6 case. Densité modulée par des zones « fournies / clairsemées » d'environ 6 m. Raccord avec
+   l'ancien semis de brins entre 18 et 30 m. Mesure (vue de départ, 25 % du bas) : ≈ 58 % de cases encrées au lieu
+   de 84 % ; `'` 42 %, `!` 12 %, `|` 4 % (avant : 20 / 52 / 12 %).
+4. **Vérification du rapport du 3 décembre** : toutes les modifications annoncées sont en place (voir § 4).
+5. **Build** : contrôle de forme au lieu d'égalité stricte (`build.mjs`).
+6. **Tests au pixel** : `verify.mjs stability` masque l'interface (`.hud`, boutons, signature) par une feuille
+   de style `visibility: hidden; transition: none` le temps des deux captures, puis la retire.
+   `compare.mjs` masque la signature (absente des références `shots/finition2`).
+   Le test `afk` (démarrage progressif) était instable avant cette session (une image de 100 ms du navigateur
+   ressemblait à un à-coup) : il compare maintenant chaque pas d'angle à `vitesse × durée réelle de l'image`.
+
+Captures : `shots/session3/avant`, `shots/session3/apres`, côte à côte dans `shots/session3/comparaison`
+(même nommage que `shots/finition2`). `shots/session3/avant-sakura-ascii.html` est le HTML de départ de la session.
+
+## 3. Décisions
+
+- Le build reproduit à l'identique les retouches manuelles (signature, aide `#ffe6ef`, `AFK_ORBIT_SPEED: 10`).
+  Seules différences avec le HTML retouché à la main : fins de ligne LF du bloc de réglages, et la valeur par
+  défaut interne du bundle passée de 4 à 10 (elle était restée à 4, sans effet visible).
+- Corps des reliefs **uniforme** plutôt que bruité : la passe précédente avait supprimé le bruit pour éviter
+  les « fragments de pointillés ». Le corps est un aplat de `.`, et la crête `:` le surmonte.
+- Pas d'anisotropie dépendant de la caméra pour les touffes ni le bruit : la texture resterait mouvante pendant
+  la rotation AFK. Tout est ancré dans le monde.
+- Saisie de graine identique à l'actuelle → on ferme sans replanter.
+
+## 4. Vérification du rapport du 3 décembre (« Now the remaining replacements… »)
+
+Le script interrompu par l'assertion n'avait **rien écrit** (assertion avant écriture). Ses remplacements ont été
+refaits juste après, en deux fois (un `sed` puis un second script). Contrôlé dans le code actuel :
+- glyphes de pétale plus réservés au rose (`pinkCats` et `flying` supprimés de `AsciiRenderer.js` et `main.js`) ;
+- `readCells(withColor)` + sonde couleur (`PROBE_FRAG` `uMode 1`) ; `diagPetalCells()` contrôle la couleur ;
+- commentaire de `src/config.js` mis à jour ;
+- paysage (3 plans de reliefs distincts, crête continue, sans bruit), sol (brins `' ! |`), graine `spzwtq`,
+  vue de départ (78°, couronne ≈ moitié de la largeur), AFK automatique et manuel : présents et testés.
+Rien ne manquait. Seul écart : le rapport annonçait 4 °/s pour l'AFK, c'est 10 °/s depuis votre retouche.
+
+## 5. Pipeline ASCII actuel (point de départ de la refonte)
+
+Tout est sur GPU ; le module `src/ascii/` ne connaît la scène que par le contrat de `asciiMaterial.js`.
+
+### Grille
+- Case = glyphe monospace : `FONT_SIZE` 12 px × `LINE_HEIGHT` 1,15 → **7 × 14 px CSS** (largeur =
+  `measureText('M')` arrondie, hauteur = `round(fontPx × lineHeight)`), × `devicePixelRatio` (plafonné à 2).
+- Grille : `floor(W / cellW) × floor(H / cellH)` → 228 × 64 en 1600×900, 274 × 77 en 1920×1080. Grille centrée
+  (`uOffsetPx`). La caméra prend l'aspect de la zone de caractères.
+- Atlas (`glyphAtlas.js`) : canvas 2D, polices locales (`FONT_FAMILY`), glyphes blancs sur noir, filtrage au
+  plus proche ; reconstruit si le DPR change.
+
+### Passes (`AsciiRenderer.render`)
+1. **Scène → 4 cibles MRT** à `cols × SS` par `rows × SS` (demi-flottants, profondeur). Chaque matériau écrit :
+   `(intensité, ton, éclat, couverture)`, poids des catégories 0–3, particules orientées
+   `(poids, cos 2θ, sin 2θ, face)`, poids des catégories 4–7.
+2. **Moyenne par case** (`DOWNSAMPLE_FRAG`) : noyau en tente, `SS × SS` échantillons de poids 1 + une bordure
+   de poids 0,3 qui déborde sur les cases voisines (transitions plus douces). Intensité, ton et éclat
+   prémultipliés par la couverture.
+3. **État** (`STATE_FRAG`, ping-pong avec l'image précédente) : catégorie dominante = argmax(poids × priorité),
+   avec maintien de la précédente si son score reste ≥ 80 % du meilleur ; intensité
+   `I = clamp((d.r × exposure × catExposure[cat])^gamma)` ; palier `floor(I × nbPaliers)` avec **hystérésis** :
+   on garde le palier précédent tant que `|I×n − (p + 0,5)| < 0,5 + HYSTERESIS`. Particules orientées : dessinées
+   si leur poids dépasse `0,55 ×` ce qui les masque (`occluders`), atténuées quand elles s'entassent (voisinage
+   3×3), jamais sous `orientedMinI = 0,2` ; glyphe selon l'angle (4 classes) ou « de face / de biais », ou glyphe
+   plat (posé au sol) choisi par hachage de case.
+4. **Halo** : source = couleur de la case × palier relatif × `glowWeight[cat]` (+ éclat rose des éclosions),
+   flou séparable H (rayon 4) puis V (rayon 3) à la résolution des cases, ajouté × `GLOW` (× 1,5 la nuit).
+5. **Composition** : fond (couleur de fond + lueur basse à l'horizon côté astre, calculée par pixel), + halo,
+   + glyphe de l'atlas × couleur de la case × (1 + éclat). Variante de glyphe d'un palier : choisie par
+   `cellHash(case)`, **fixe par case** (aucun aléatoire dans le temps).
+
+### Catégories, rampes et couleurs (réglées dans `src/main.js`, couleurs et rampes dans `src/config.js`)
+| # | Famille | Rampe | Couleurs (A → B selon le ton) | priorité | tint | gain | dim | catExposure | glowW |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | fleurs, pétales | `RAMP_BLOSSOM` ` . : * % & @` | blossom → blossomDeep | 1,5 | 0,15 | 1 | 0,62 | 1 | 1 |
+| 1 | bois | `RAMP_WOOD` ` . : + = % #` | wood → woodBark (bandes d'écorce) | 1 | 0,85 | decorGain(0,95) | decorDim(0,66) | 1,3·DB | 0,22 |
+| 2 | herbe | `RAMP_GRASS` ` ' ! [!\|] \|` | grass → grassTip (ocre) | 0,75 | 0,85 | decorGain(1) | decorDim(0,62) | 1,1·DB | 0,12 |
+| 3 | lune, étoiles, lucioles | `RAMP` ` . : + % # @` | star → moon | 1,3 | 0 | 1 | 0,55 | 1 | 1 |
+| 4 | paysage de fond | `RAMP_LANDSCAPE` ` . . : : ;` | landscape → landscapeFar | 0,5 | 1 | decorGain(0,9) | decorDim(0,68) | 1 | 0 |
+| 5 | tapis de pétales | `PETAL_GROUND_GLYPHS` en 2 paliers (`. ,` puis `~ -`) | blossom → blossomDeep | 0,95 | 0,15 | 0,86 | 0,72 | 1 | 0,45 |
+| 6, 7 | réserve | `RAMP` | star | 0 | 0 | 1 | 0,55 | 1 | 0 |
+
+- Pétales isolés : `PETAL_GLYPHS` `- \ | / ~ *` (horizontal, diagonale descendante, vertical, montante, biais,
+  face), toujours rose franc (`petalColor`, jamais assombri vers le gris), masqués par le bois et les fleurs
+  seulement (`occluders = [1,1,0,1,0,0,0,0]`).
+- Couleur d'une case (`cellColor`) : `mix(A, B, ton) × gain × mix(dim, 1, I)`, puis teinte jour/nuit
+  `mix(c, c × uTint, tintAmount)`. `decorDim/decorGain` dépendent de `DECOR_BRIGHTNESS` (DB) : le rose reste le plus
+  lumineux. Fond : `background` / `backgroundDay` mélangés par le cycle (`sky.js`).
+- Où vivent les « tons » : bois = bandes d'écorce ; herbe = pointes ocre (bruit + hauteur des touffes) ;
+  paysage = plan (0 proche → 1 lointain, + 0,35 dans le corps) ; fleurs = bourgeon/cœur de grappe.
+
+### Réglages (bloc en tête du HTML = `src/config.js`, bornes dans `src/config/defaults.js`)
+`FONT_SIZE`, `FONT_FAMILY`, `LINE_HEIGHT` (grille) ; `RAMP_*`, `PETAL_GLYPHS`, `PETAL_GROUND_GLYPHS` (glyphes) ;
+`COLORS`, `GLOW`, `DECOR_BRIGHTNESS`, `LANDSCAPE` (couleurs et présence) ; `SUPERSAMPLE` (1–4, défaut 3),
+`HYSTERESIS` (0–0,49, défaut 0,2), `FPS`. Qualité automatique : si l'image ralentit 3 s, `SUPERSAMPLE` baisse
+d'un cran (jamais sous 2). Le reste (priorités, gains, dims, expositions, halo par famille) est dans `src/main.js`,
+les constantes de passe dans `AsciiRenderer` (`orientedDominance 0,55`, `orientedMinCov 0,06`,
+`orientedCrowd 1,6`, `orientedMinI 0,2`, `flashGlow 1,4`, `flashGain 0,6`).
+
+### Contraintes à respecter pendant la refonte
+- Le nombre de paliers d'une rampe fixe les seuils d'intensité : plusieurs scènes sont calibrées dessus
+  (`BODY = 0.3` du paysage = milieu du palier « . » sur 6 paliers ; intensités de l'herbe calées sur 5 paliers
+  × `catExposure 1,1`). Changer les rampes oblige à revoir ces valeurs (`landscape.js`, `ground.js`).
+- Tailles « une case » dans la scène : `uCellWorld` (hauteur d'une case à 1 m) et `uPixelWorld` servent au bruit
+  de l'herbe, à l'épaisseur des crêtes, à la taille minimale des pétales et des rameaux. Ils suivent la grille.
+- Tests à garder verts : `stability` (ciel vide et cœur du tronc immobiles, aucune case ≥ 8 changements en 2,5 s),
+  `perf` (p95 < 34 ms en 1080p sous pluie max), `diagPetalCells` (toute case de pétale est rose).
+
+## 6. Ce qui reste ouvert
+
+- Rien de bloquant. Non vérifié en vrai (hors navigateur headless) : la sensation de la saisie de graine,
+  et le rendu sur un écran à DPR 1,5 ou 2.
+- Le corps des montagnes est un aplat de `.` : la refonte des glyphes pourra lui donner une vraie matière
+  (hachures, nuances), à condition de garder une intensité stable (pas de bruit qui fragmente).
+- Les touffes restent plus larges que hautes à l'écran en vue rasante (perspective) ; une rampe d'herbe plus
+  riche (traits de hauteurs différentes) les rendrait plus lisibles.
+- Proposition notée : faire réapparaître la signature au démarrage du mode AFK.

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Sakura ASCII</title>
+<script>
+/* Garde-fou : si le bloc de réglages ci-dessous a une erreur de syntaxe, la page démarre avec les valeurs par défaut. */
+window.addEventListener("error", function (e) { if (!window.__SAKURA_BOOTED && !window.__SAKURA_CFG_ERR) window.__SAKURA_CFG_ERR = { line: e.lineno, message: e.message }; });
+</script>
+<script>
+/*@@CONFIG@@*/
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<style>
+  html, body { margin: 0; height: 100%; background: #141518; overflow: hidden; }
+  #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; cursor: grab; }
+  #view.dragging { cursor: grabbing; }
+  .hud { position: fixed; font: 12px Menlo, Consolas, "Courier New", monospace; color: #6e737c; white-space: pre; pointer-events: none; user-select: none; letter-spacing: 0; }
+  #help { left: 12px; right: 12px; bottom: 14px; text-align: center; white-space: pre-line; line-height: 1.5; color: #ffe6ef; text-shadow: 0 0 4px #141518, 0 0 8px #141518, 0 0 12px #141518; transition: opacity 1.2s ease; }
+  #help.hidden { opacity: 0; }
+  #fps { top: 10px; left: 12px; color: #8d929b; }
+  #notice { left: 12px; bottom: 58px; color: #b08a5a; max-width: 60vw; white-space: normal; }
+  #seed { top: 10px; right: 12px; text-align: right; pointer-events: auto; cursor: text; }
+  #seed.locked { cursor: default; }
+  #seed:focus-visible { outline: none; color: #f4a3c0; }
+  .seed-hint { color: #b08a5a; }
+  .seed-input { font: inherit; color: #ffe6ef; background: #141518; border: 0; border-bottom: 1px solid #c99aab; padding: 0 1px; margin: 0; outline: none; text-align: right; caret-color: #f4a3c0; user-select: text; letter-spacing: 0; }
+  .seed-input::selection { background: #6b3a4e; color: #ffe6ef; }
+  .seed-input.invalid { border-bottom-color: #b08a5a; animation: seed-refuse 0.28s ease; }
+  @keyframes seed-refuse { 25% { transform: translateX(-3px); } 75% { transform: translateX(2px); } }
+  #regrow { position: fixed; top: 26px; right: 6px; font: 12px Menlo, Consolas, "Courier New", monospace; color: #6e737c; background: none; border: 0; padding: 4px 6px; cursor: pointer; }
+  #regrow:hover, #regrow:focus-visible { color: #f4a3c0; outline: none; }
+  #regrow:focus-visible { text-decoration: underline; }
+  #regrow:disabled { opacity: 0.35; cursor: default; }
+  #regrow:disabled:hover { color: #6e737c; }
+  #afk { position: fixed; top: 46px; right: 6px; font: 12px Menlo, Consolas, "Courier New", monospace; color: #6e737c; background: none; border: 0; padding: 4px 6px; cursor: pointer; }
+  #afk:hover, #afk:focus-visible { color: #f4a3c0; outline: none; }
+  #afk:focus-visible { text-decoration: underline; }
+  #afk[aria-pressed="true"] { color: #c99aab; }
+  #view.locked, #view.locked.dragging { cursor: default; }
+  /* Signature « by Alexios » en bas à droite : apparaît au chargement puis s'efface. */
+  #signature { right: 14px; bottom: 12px; padding: 2px 4px; font-size: 20px; color: #8d929b; letter-spacing: 0.06em; text-shadow: 0 0 4px #141518, 0 0 8px #141518, 0 0 12px #141518; opacity: 0; transition: opacity 1.5s ease; }
+  #signature b { font-weight: normal; color: #c99aab; }
+  #signature.visible { opacity: 0.9; }
+  @media (prefers-reduced-motion: reduce) { #help, #signature { transition: none; } .seed-input.invalid { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Cerisier en fleurs dessiné en caractères ASCII. Glisser pour tourner, molette pour zoomer, clic pour secouer l'arbre ou faire éclore des fleurs."></canvas>
+<div id="seed" class="hud" tabindex="0" title="Double-cliquer pour saisir une graine"></div>
+<button id="regrow" type="button" title="Faire pousser un nouvel arbre (R)">[ ↻ nouvel arbre ]</button>
+<button id="afk" type="button" aria-pressed="false">[ ◌ mode AFK ]</button>
+<div id="fps" class="hud" hidden></div>
+<div id="help" class="hud"></div>
+<div id="notice" class="hud" hidden></div>
+<div id="signature" class="hud">by <b>Alexios</b></div>
+<script>
+/* Signature : visible au chargement, s'efface au bout de SIGNATURE_SECONDS. */
+(function () {
+  var SIGNATURE_SECONDS = 30; // durée d'affichage, en secondes
+  var el = document.getElementById("signature");
+  requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.add("visible"); }); });
+  setTimeout(function () { el.classList.remove("visible"); }, SIGNATURE_SECONDS * 1000);
+})();
+</script>
+<script>
+/*@@BUNDLE@@*/
+</script>
+</body>
+</html>
