@@ -1,0 +1,69 @@
+{
+ "label": "avant",
+ "sizes": {
+  "orig": {
+   "grille1600": "228×64",
+   "erreurs": [],
+   "grille1080": "274×77",
+   "perfPlafonne": {
+    "calme": {
+     "median": 16.7,
+     "p95": 16.8,
+     "appFps": 60,
+     "petals": 0,
+     "cols": 274,
+     "rows": 77,
+     "cpuMs": 1.1
+    },
+    "pluie": {
+     "median": 16.7,
+     "p95": 16.8,
+     "appFps": 60,
+     "petals": 2405,
+     "cols": 274,
+     "rows": 77,
+     "cpuMs": 4
+    }
+   },
+   "afk": {
+    "secondes": 10,
+    "images": 565,
+    "fpsPendantMesure": 56.4,
+    "degres": 99.8,
+    "casesEncrees": 12493,
+    "changementsParImage": 753,
+    "allersRetoursParSeconde": 538.3,
+    "allersRetoursPour1000": 43.09,
+    "parFamillePour1000": {
+     "fleurs": 24.92,
+     "bois": 29.89,
+     "herbe": 56.87,
+     "roche": 9.47,
+     "tapis": 81.63
+    }
+   },
+   "erreurs1080": [],
+   "perfNonPlafonne": {
+    "calme": {
+     "median": 2,
+     "p95": 18.1,
+     "appFps": 54.506521315943175,
+     "petals": 0,
+     "cols": 274,
+     "rows": 77,
+     "cpuMs": 0.6
+    },
+    "pluie": {
+     "median": 4,
+     "p95": 17.9,
+     "appFps": 100.38610038610038,
+     "petals": 2500,
+     "cols": 274,
+     "rows": 77,
+     "cpuMs": 2.8
+    }
+   }
+  }
+ },
+ "date": "2026-12-07T09:33:20.987Z"
+}

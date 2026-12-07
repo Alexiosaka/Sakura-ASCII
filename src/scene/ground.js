@@ -66,6 +66,7 @@ vec2 tufts(vec2 q, float cell, float presence, vec2 radius, vec2 height, float s
 }
 void main() {
   vec2 q = vW.xz;
+  float r = length(q);
   float dc = distance(vW, cameraPosition);
   // le sol s'arrête au pied des premières collines (anneau de 44 m) : l'herbe va jusqu'à leur pied
   float fade = 1.0 - smoothstep(41.0, 44.0, length(q));
@@ -99,7 +100,7 @@ void main() {
   vec2 tf = big.x * big.y >= small.x * small.y ? big : small;
   float Ituft = (0.45 + 0.45 * tf.y + 0.2 * sway) * tf.x;
   // herbe rase entre les touffes : brins courts isolés (bruit plus fin qu'une case : pas de traînées)
-  float rase = smoothstep(0.46, 0.52, cellNoise(q, fp * 0.6, 13.0) + 0.08 * lush);
+  float rase = smoothstep(0.58, 0.64, cellNoise(q, fp * 0.6, 13.0) + 0.08 * lush);
   float Inear = max(Ituft, (0.3 + 0.06 * sway) * rase);
 
   // lointain
@@ -133,14 +134,40 @@ void main() {
   float tip = cellNoise(q, fp, 41.0);
   float tone = smoothstep(0.56, 0.82, tip * 0.6 + mix(tuft, tf.y, nearW) * 0.4 + 0.15 * sway);
 
+  // brins couchés par le vent : inclinaison à l'écran (le vent vu de côté penche les brins)
+  vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  float side = dot(vec3(uBreezeDir.x, 0.0, uBreezeDir.y), camRight);
+  float lean = clamp(sway * 1.3 * side + e * 0.6 * dot(gd, camRight), -1.2, 1.2);
+  float leanW = smoothstep(0.35, 0.55, abs(lean)) * smoothstep(0.3, 0.6, tf.x) * nearW;
+  float grassPat = smoothstep(0.3, 0.7, cellNoise(q, fp * 1.5, 77.0));
+
+  // plaine lointaine : une matière à part, semis doux et chaud. Son motif est étiré le long du rayon
+  // issu de l'arbre (ancré dans le monde, pas lié à la caméra) : vu de la vue de départ, il compense
+  // l'écrasement de la perspective et casse les rangées horizontales. Étirement nul près du tronc.
+  float plainW = smoothstep(17.0, 27.0, dc) * smoothstep(12.0, 18.0, r);
+  float stretch = mix(1.0, 6.0, smoothstep(14.0, 26.0, r));
+  float th = atan(q.y, q.x), th2 = atan(-q.y, -q.x);
+  float seam = smoothstep(2.6, 3.0, abs(th)); // deux jeux d'angles fondus : aucune couture
+  vec2 pA = vec2(r / (0.75 * stretch), th * r / 0.75), pB = vec2(r / (0.75 * stretch), th2 * r / 0.75 + 31.0);
+  float pn = mix(vnoise(pA), vnoise(pB), seam) * 0.75 + mix(vnoise(pA * 1.7 + 5.1), vnoise(pB * 1.7 + 5.1), seam) * 0.25;
+  float Iplain = (0.08 + 0.5 * smoothstep(0.25, 0.85, pn) + 0.06 * sway) * lightG * uGrassGain;
+  // brume au pied des collines : une bande basse, très douce et morcelée (plaques ancrées au sol)
+  float hazeW = smoothstep(32.0, 40.0, r) * smoothstep(0.25, 0.75, mix(vnoise(vec2(th * 4.0, r * 0.12) + 2.3), vnoise(vec2(th2 * 4.0, r * 0.12) + 7.7), seam));
+  float Ihaze = (0.14 + 0.12 * pn) * mix(1.0, uSkyLight, 0.5) * uGrassGain;
+  float aer = mix(0.3 * smoothstep(8.0, 30.0, dc), mix(0.2 + 0.3 * smoothstep(20.0, 40.0, r), 1.0, hazeW), plainW);
+
   // tapis de pétales tombés : dense sous la couronne, clairsemé vers son bord
-  float pn = vnoise(q * 11.0 + 5.0) * 0.65 + vnoise(q * 27.0 + 1.7) * 0.35;
+  // (bruit pas plus fin qu'une case au sol : en vue rasante, plus fin, il scintillerait quand la caméra tourne)
+  float pn5 = vnoise(q * 6.5 + 5.0) * 0.7 + vnoise(q * 14.0 + 1.7) * 0.3;
   float pc = uCarpet * pow(under, 1.1) * (0.6 + 0.4 * vnoise(q * 1.3 + 2.2));
-  if (pn > 1.0 - 1.05 * pc) {
-    float Ip = (0.62 + 0.2 * pn) * mix(0.8, 1.0, light) * (1.0 - 0.3 * sh);
-    asciiOutCat(Ip, smoothstep(0.7, 0.95, pn) * 0.5, 5, fade);
+  if (pn5 > 1.0 - 1.05 * pc) {
+    float Ip = (0.62 + 0.2 * pn5) * mix(0.8, 1.0, light) * (1.0 - 0.3 * sh);
+    asciiOutCat(Ip, smoothstep(0.7, 0.95, pn5) * 0.5, 5, fade);
   } else {
-    asciiOutCat(I, tone, 2, fade);
+    asciiExtra(vec2(sin(lean), cos(lean)), leanW * (1.0 - plainW), mix(grassPat, smoothstep(0.3, 0.7, pn), plainW), aer);
+    float Iall = mix(I, mix(Iplain, Ihaze, hazeW), plainW);
+    float toneAll = mix(tone, smoothstep(0.55, 0.85, pn), plainW);
+    asciiOutX(Iall, toneAll, vec4(0.0, 0.0, 1.0 - plainW, 0.0), vec4(0.0, 0.0, plainW * (1.0 - hazeW), plainW * hazeW), fade, 0.0);
   }
 }`;
 

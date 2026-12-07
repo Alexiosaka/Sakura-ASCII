@@ -393,7 +393,8 @@ try {
     const glyphLine = 'PETAL_GLYPHS: ["-", "\\\\", "|", "/", "~", "*"]';
     if (!src.includes(glyphLine)) throw new Error('ligne PETAL_GLYPHS introuvable');
     const cases = [
-      ['erreur-de-syntaxe', src.replace('FONT_SIZE: 12,', 'FONT_SIZE: 12')],
+      // virgule retirée après FONT_SIZE (quelle que soit sa valeur) : erreur de syntaxe dans le bloc
+      ['erreur-de-syntaxe', src.replace(/(FONT_SIZE: \d+),/, '$1')],
       ['valeurs-invalides', src.replace(glyphLine, 'PETAL_GLYPHS: ["-", "\\~", "|", "/", "~", "*", "x"]').replace('GLOW: 0.35,', 'GLOW: "fort",')],
     ];
     for (const [label, html] of cases) {

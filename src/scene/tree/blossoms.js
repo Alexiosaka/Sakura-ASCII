@@ -6,7 +6,7 @@
 // par des creux sombres où l'on devine les branches.
 import * as THREE from 'three';
 import { asciiShaderMaterial } from '../../ascii/AsciiRenderer.js';
-import { WIND_GLSL, LIGHT_GLSL } from '../wind.js';
+import { WIND_GLSL, LIGHT_GLSL, NOISE_GLSL } from '../wind.js';
 import { createRng } from '../rng.js';
 import { crownDepth, lobeRadius } from './generator.js';
 
@@ -27,6 +27,7 @@ in vec4 aCC;  // centre de la grappe (repos), rayon de la grappe
 out vec3 vN;
 out vec3 vC;
 out vec3 vW;
+out vec3 vRest;
 out float vCov;
 out float vTone;
 out float vAO;
@@ -48,6 +49,8 @@ void main() {
   vCov = sc > 0.0 ? sc / rr : 0.0;
   vec3 w = c + normal * rr;
   vW = w;
+  // position au repos (sans vent) : le motif reste collé à la fleur quand elle bouge
+  vRest = aAnchor + aOff + normal * rr;
   vN = normalize(aCN);
   // direction depuis le centre de la grappe (au repos) + un soupçon de la normale du pompon
   vec3 rel = (aAnchor + aOff) - aCC.xyz;
@@ -61,6 +64,8 @@ void main() {
 
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
+${NOISE_GLSL}
+in vec3 vRest;
 in vec3 vN;
 in vec3 vC;
 in vec3 vW;
@@ -82,6 +87,11 @@ void main() {
   I *= mix(0.4, 1.0, smoothstep(-0.2, 0.55, facing));
   I *= vAO;
   I *= 1.0 + 0.6 * vFlash;
+  // grain des pétales : léger, ancré sur la fleur (aucun scintillement), il nuance la grappe
+  vec2 q = vec2(dot(vRest, vec3(0.8, 0.35, 0.5)), dot(vRest, vec3(-0.45, 0.85, 0.3)));
+  float grain = vnoise(q / 0.09 + 5.7);
+  I *= 0.94 + 0.12 * grain;
+  asciiExtra(vec2(1.0, 0.0), 0.0, smoothstep(0.3, 0.7, vnoise(q / 0.1 + 1.3)), 0.0);
   asciiOutX(I, vTone, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), vCov, vFlash);
 }`;
 

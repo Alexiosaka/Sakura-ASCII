@@ -2,7 +2,7 @@
 // La croissance (étirement de chaque segment) et la flexion au vent sont calculées dans le vertex shader.
 import * as THREE from 'three';
 import { asciiShaderMaterial } from '../../ascii/AsciiRenderer.js';
-import { WIND_GLSL, LIGHT_GLSL } from '../wind.js';
+import { WIND_GLSL, LIGHT_GLSL, NOISE_GLSL } from '../wind.js';
 
 const TAU = Math.PI * 2;
 
@@ -21,6 +21,8 @@ out float vCov;
 out float vAO;
 out float vPath;
 out float vU;
+out float vR;
+out vec2 vDir;
 void main() {
   float b0 = aBirth.x, b1 = aBirth.y;
   float s = clamp((uGrow - b0) / max(b1 - b0, 1e-4), 0.0, 1.0);
@@ -40,11 +42,22 @@ void main() {
   vAO = aBirth.z;
   vPath = aWind.x;
   vU = aBirth.w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  vR = aWind.w;
+  // direction de la branche à l'écran (axe du segment), pour les traits orientés
+  vec3 ax = aAxis - aPrev;
+  ax = dot(ax, ax) > 1e-8 ? normalize(ax) : vec3(0.0, 1.0, 0.0);
+  mat4 vp = projectionMatrix * viewMatrix;
+  vec4 p0 = vp * vec4(c, 1.0), p1 = vp * vec4(c + ax * 0.05, 1.0);
+  vec2 sd = (p1.xy / p1.w - p0.xy / p0.w) * uViewport;
+  vDir = dot(sd, sd) > 1e-10 ? sd : vec2(0.0, 1.0);
+  gl_Position = vp * vec4(w, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
+${NOISE_GLSL}
+in float vR;
+in vec2 vDir;
 in vec3 vN;
 in vec3 vW;
 in float vCov;
@@ -64,6 +77,13 @@ void main() {
   I *= 0.62 + 0.38 * smoothstep(-0.12, 0.4, vW.y);
   // bois plafonné : il ne dépasse jamais l'éclat des fleurs
   I = I / (1.0 + 0.3 * I);
+  // écorce : fibres le long de la branche (bruit étiré, ancré sur l'écorce : il suit l'arbre)
+  vec2 bark = vec2(vU * 6.2831 * max(vR, 0.02) / 0.07, vPath / 0.2);
+  float fiber = vnoise(bark) * 0.65 + vnoise(bark * 2.1 + 7.3) * 0.35;
+  I *= 0.84 + 0.3 * fiber;
+  // motif (variante de glyphe) ancré sur l'écorce, à l'échelle d'une case environ
+  float pat = smoothstep(0.3, 0.7, vnoise(vec2(vU * 6.2831 * max(vR, 0.02), vPath) / 0.1 + 3.1));
+  asciiExtra(vDir, 1.0, pat, 0.0);
   asciiOut(I, bands, vec4(0.0, 1.0, 0.0, 0.0), vCov);
 }`;
 

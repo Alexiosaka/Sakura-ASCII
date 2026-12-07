@@ -1,0 +1,231 @@
+{
+ "label": "prototype",
+ "sizes": {
+  "7": {
+   "grille1600": "400×128",
+   "erreurs": [],
+   "grille1080": "480×154",
+   "perfPlafonne": {
+    "calme": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60.1,
+     "petals": 0,
+     "cols": 480,
+     "rows": 154,
+     "cpuMs": 0.9
+    },
+    "pluie": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60,
+     "petals": 2408,
+     "cols": 480,
+     "rows": 154,
+     "cpuMs": 4.1
+    }
+   },
+   "afk": {
+    "secondes": 10,
+    "images": 407,
+    "fpsPendantMesure": 40.7,
+    "degres": 100,
+    "casesEncrees": 35089,
+    "changementsParImage": 3975,
+    "allersRetoursParSeconde": 6988.5,
+    "allersRetoursPour1000": 199.16,
+    "parFamillePour1000": {
+     "fleurs": 66.27,
+     "bois": 53.66,
+     "herbe": 40.88,
+     "roche": 808.67,
+     "tapis": 201.77,
+     "plaine": 5.77,
+     "brume": 14.71
+    },
+    "pondereePour1000": 13.49,
+    "pondereeParFamillePour1000": {
+     "fleurs": 7.05,
+     "bois": 8.01,
+     "herbe": 4.41,
+     "roche": 48.13,
+     "tapis": 20.77,
+     "plaine": 0.33,
+     "brume": 1.12
+    }
+   },
+   "erreurs1080": [],
+   "perfNonPlafonne": {
+    "calme": {
+     "median": 3.5,
+     "p95": 18.5,
+     "fpsRendu": 52.1,
+     "petals": 0,
+     "cols": 480,
+     "rows": 154,
+     "cpuMs": 0.7
+    },
+    "pluie": {
+     "median": 3.7,
+     "p95": 18,
+     "fpsRendu": 80,
+     "petals": 2500,
+     "cols": 480,
+     "rows": 154,
+     "cpuMs": 1.1
+    }
+   }
+  },
+  "9": {
+   "grille1600": "320×100",
+   "erreurs": [],
+   "grille1080": "384×120",
+   "perfPlafonne": {
+    "calme": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60.2,
+     "petals": 0,
+     "cols": 384,
+     "rows": 120,
+     "cpuMs": 0.4
+    },
+    "pluie": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60,
+     "petals": 2437,
+     "cols": 384,
+     "rows": 120,
+     "cpuMs": 3.8
+    }
+   },
+   "afk": {
+    "secondes": 10,
+    "images": 479,
+    "fpsPendantMesure": 47.9,
+    "degres": 100,
+    "casesEncrees": 22353,
+    "changementsParImage": 2045,
+    "allersRetoursParSeconde": 1744.7,
+    "allersRetoursPour1000": 78.05,
+    "parFamillePour1000": {
+     "fleurs": 67.25,
+     "bois": 47.34,
+     "herbe": 13.63,
+     "roche": 261.11,
+     "tapis": 200.07,
+     "plaine": 1.62,
+     "brume": 267.3
+    },
+    "pondereePour1000": 5.5,
+    "pondereeParFamillePour1000": {
+     "fleurs": 7.19,
+     "bois": 7.28,
+     "herbe": 1.43,
+     "roche": 15.57,
+     "tapis": 20.8,
+     "plaine": 0.16,
+     "brume": 2.86
+    }
+   },
+   "erreurs1080": [],
+   "perfNonPlafonne": {
+    "calme": {
+     "median": 2.7,
+     "p95": 18.6,
+     "fpsRendu": 51.5,
+     "petals": 0,
+     "cols": 384,
+     "rows": 120,
+     "cpuMs": 0.7
+    },
+    "pluie": {
+     "median": 3.8,
+     "p95": 18.1,
+     "fpsRendu": 99.1,
+     "petals": 2500,
+     "cols": 384,
+     "rows": 120,
+     "cpuMs": 1.5
+    }
+   }
+  },
+  "11": {
+   "grille1600": "266×81",
+   "erreurs": [],
+   "grille1080": "320×98",
+   "perfPlafonne": {
+    "calme": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60.1,
+     "petals": 0,
+     "cols": 320,
+     "rows": 98,
+     "cpuMs": 1.2
+    },
+    "pluie": {
+     "median": 16.7,
+     "p95": 16.8,
+     "fpsRendu": 60,
+     "petals": 2407,
+     "cols": 320,
+     "rows": 98,
+     "cpuMs": 6.1
+    }
+   },
+   "afk": {
+    "secondes": 10,
+    "images": 555,
+    "fpsPendantMesure": 55.4,
+    "degres": 100.3,
+    "casesEncrees": 15278,
+    "changementsParImage": 1101,
+    "allersRetoursParSeconde": 487.5,
+    "allersRetoursPour1000": 31.91,
+    "parFamillePour1000": {
+     "fleurs": 68.69,
+     "bois": 50.45,
+     "herbe": 6.65,
+     "roche": 62.94,
+     "tapis": 183.99,
+     "plaine": 1.18,
+     "brume": 62.32
+    },
+    "pondereePour1000": 2.55,
+    "pondereeParFamillePour1000": {
+     "fleurs": 6.51,
+     "bois": 6.8,
+     "herbe": 0.77,
+     "roche": 3.13,
+     "tapis": 20.68,
+     "plaine": 0.16,
+     "brume": 1.37
+    }
+   },
+   "erreurs1080": [],
+   "perfNonPlafonne": {
+    "calme": {
+     "median": 2.6,
+     "p95": 18.4,
+     "fpsRendu": 53.7,
+     "petals": 0,
+     "cols": 320,
+     "rows": 98,
+     "cpuMs": 1
+    },
+    "pluie": {
+     "median": 3.8,
+     "p95": 17.8,
+     "fpsRendu": 114.5,
+     "petals": 2500,
+     "cols": 320,
+     "rows": 98,
+     "cpuMs": 1.4
+    }
+   }
+  }
+ },
+ "date": "2026-12-07T09:40:52.969Z"
+}

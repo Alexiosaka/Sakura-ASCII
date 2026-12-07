@@ -9,21 +9,34 @@
    ===================================================================== */
 window.SAKURA_CONFIG = {
   // --- Grille de caractères ------------------------------------------
-  FONT_SIZE: 12,                    // taille de police en px (6–40) ; plus petit = plus de détails, plus de calcul
+  // La grille ne touche pas l'interface (aide, graine, boutons, signature), qui garde sa taille.
+  FONT_SIZE: 9,                     // taille des caractères en px (6–40) ; plus petit = plus fin, plus de calcul
+                                    //   10 ≈ 320 colonnes en 1920 px, 9 ≈ 384, 7 ≈ 480
+  FONT_WEIGHT: "bold",              // "bold" (gras : plus d'encre, lisible en petit) ou "normal"
   FONT_FAMILY: 'Menlo, Consolas, "Courier New", monospace', // polices locales uniquement, monospace en dernier recours
-  LINE_HEIGHT: 1.15,                // hauteur d'une ligne de caractères, en multiple de FONT_SIZE
+  LINE_HEIGHT: 1.0,                 // hauteur d'une ligne de caractères, en multiple de FONT_SIZE
 
-  // Paliers de densité, du plus léger (vide) au plus dense, une rampe par famille.
-  // Chaque palier est un TABLEAU de caractères simples ; quand il y en a
-  // plusieurs, chaque case de l'écran en choisit un une fois pour toutes
-  // (pas de scintillement). Seulement des symboles, pas de lettres.
-  // Un pétale est toujours dessiné en rose : c'est sa couleur qui le distingue,
-  // les autres familles peuvent donc employer les mêmes glyphes (| pour l'herbe).
-  RAMP_BLOSSOM: [[" "], ["."], [":"], ["*"], ["%"], ["&"], ["@"]], // fleurs : glyphes ronds, aucun trait horizontal
-  RAMP_WOOD: [[" "], ["."], [":"], ["+"], ["="], ["%"], ["#"]],     // bois : plafonné à #, glyphes distincts de l'herbe
-  RAMP_GRASS: [[" "], ["'"], ["!"], ["!", "|"], ["|"]], // herbe : traits verticaux qui s'allongent
-  RAMP_LANDSCAPE: [[" "], ["."], ["."], [":"], [":"], [";"]],     // collines et montagnes lointaines : très léger
-  RAMP: [[" "], ["."], [":"], ["+"], ["%"], ["#"], ["@"]],          // lumières du ciel (lune, étoiles)
+  // Rampes : paliers de densité, une par famille. Chaque palier est un TABLEAU de caractères ;
+  // quand il y en a plusieurs, la scène choisit lequel (un motif ancré dans le monde : les variantes
+  // glissent avec elle, sans scintiller). Tous les caractères ASCII imprimables sont permis.
+  // L'ordre n'a pas d'importance : les paliers sont rangés automatiquement selon l'encre réelle
+  // de chaque glyphe dans la police trouvée (premier palier vide [" "] conseillé).
+  RAMP_BLOSSOM: [[" "], ["."], [","], [":"], [";"], ["*"], ["o"], ["%"], ["&"], ["@"]], // fleurs : formes rondes, une seule lettre (o)
+  RAMP_WOOD: [[" "], ["."], ["'"], [":"], ["!"], ["i"], ["|", "l"], ["[", "]"], ["#"]],       // écorce : fibres verticales, sans lettres
+  RAMP_GRASS: [[" "], [","], ["'"], ["\""], ["!"], ["i"], ["|"], ["l"]],                      // herbe proche : brins qui s'allongent (pas de point : pas de pointillés)
+  RAMP_PLAIN: [[" "], [".", ","], ["'", "`"], [":", ";"]],                                                   // plaine lointaine : semis léger, deux variantes par palier
+  RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : matière minérale (variantes = grain de la roche)
+  RAMP_HAZE: [[" "], ["."], [".", "-"], ["-", "~"], ["~", "="]],                                                                   // brume au pied des reliefs
+  RAMP: [[" "], ["."], ["'"], [":"], ["+"], ["*"], ["o"], ["O"], ["0"], ["Q"], ["@"]],                              // lumières du ciel (lune, étoiles)
+
+  // Traits orientés : direction tirée de la géométrie, dans CET ORDRE :
+  //   [horizontal, diagonale descendante, vertical, diagonale montante]  ("\\" = UN seul caractère \)
+  WOOD_GLYPHS: ["-", "\\", "|", "/"],  // rameaux fins et bords du tronc, le long de la branche
+  GRASS_GLYPHS: ["-", "\\", "|", "/"], // brins couchés par le vent
+  RIDGE_GLYPHS: ["-", "\\", "|", "/"], // crêtes et hachures des reliefs, le long de la pente
+  // Contour de la couronne (case à moitié couverte de fleurs, au bord), selon le côté :
+  //   [haut, haut-droite, droite, bas-droite, bas, bas-gauche, gauche, haut-gauche]
+  CROWN_CONTOUR: [".", ".", ")", "'", "'", "'", "(", "."],
 
   // Glyphes d'un pétale isolé selon son orientation à l'écran, dans CET ORDRE :
   //   [horizontal, diagonale descendante, vertical, diagonale montante, de biais, de face]
@@ -35,17 +48,22 @@ window.SAKURA_CONFIG = {
   PETAL_GROUND_GLYPHS: [".", ",", "~", "-"],
 
   // --- Couleurs (hexadécimal #rrggbb) ---------------------------------
+  // Les tons sont continus : chaque famille va de son ombre à sa lumière selon l'intensité.
   COLORS: {
     background: "#141518",          // fond de nuit (presque noir)
     backgroundDay: "#151922",       // fond de jour : à peine plus bleuté, il reste sombre
     wood: "#8d929b",                // bois : gris acier
     woodBark: "#5c6069",            // bandes de l'écorce (lenticelles)
+    woodLight: "#c3c7cf",           // bois en pleine lumière
     blossom: "#f4a3c0",             // fleurs ouvertes : le rose d'accent
     blossomDeep: "#d65f8c",         // bourgeons et cœurs de grappes
+    blossomLight: "#ffc2d9",        // fleurs en pleine lumière
     grass: "#5d6b58",               // herbe : vert-gris
     grassTip: "#a08a52",            // pointes d'herbe : ocre
-    landscape: "#8995ab",           // collines proches : gris-bleu
-    landscapeFar: "#5e6a82",        // montagnes lointaines : plus bleues, plus effacées
+    plain: "#66705a",               // plaine lointaine : plus chaude et plus douce que les reliefs
+    rock: "#8995ab",                // collines proches : gris-bleu minéral
+    rockFar: "#5e6a82",             // montagnes lointaines : plus bleues
+    haze: "#4f5a74",                // brume : le lointain tend vers cette couleur (perspective aérienne)
     star: "#c3c8d4",                // étoiles et lucioles
     moon: "#e4e1d0",                // lune
   },
@@ -54,9 +72,11 @@ window.SAKURA_CONFIG = {
   // 0.6 = plus sombre et contrasté, 1.4 = décor très lisible. Le rose reste toujours le plus lumineux.
   DECOR_BRIGHTNESS: 1,
   LANDSCAPE: 1,                     // présence des collines et montagnes de fond (0 = aucune, 2 = marquées)
+  AERIAL: 1,                        // perspective aérienne : plans lointains plus pâles, plus bleus, moins contrastés (0–2)
 
   // --- Rendu et fluidité ----------------------------------------------
-  SUPERSAMPLE: 3,                   // échantillons par côté de case (1–4) : plus haut = plus doux, plus coûteux
+  SUPERSAMPLE: 2,                   // échantillons par côté de case (1–4) : plus haut = plus doux, plus coûteux
+                                    //   (2 avec la grille fine : chaque échantillon garde la taille qu'il avait en 12 px × 3)
   HYSTERESIS: 0.2,                  // marge avant qu'une case change de palier (0–0.49) : plus haut = plus stable
   FPS: 60,                          // images par seconde visées (30 = comme la référence)
 

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadConfig } from './config/loadConfig.js';
-import { AsciiRenderer } from './ascii/AsciiRenderer.js';
+import { AsciiRenderer, hexToVec3 } from './ascii/AsciiRenderer.js';
 import { createSharedUniforms } from './scene/wind.js';
 import { createGround } from './scene/ground.js';
 import { TreeController } from './scene/tree/TreeController.js';
@@ -36,32 +36,44 @@ const decorGain = (base) => Math.min(1.08, base * (0.85 + 0.15 * DB));
 const ascii = new AsciiRenderer(renderer, {
   fontSize: cfg.FONT_SIZE,
   fontFamily: cfg.FONT_FAMILY,
+  fontWeight: cfg.FONT_WEIGHT === 'normal' ? 'normal' : 'bold',
   lineHeight: cfg.LINE_HEIGHT,
-  // catégories : 0 fleurs/pétales, 1 bois, 2 herbe, 3 lumières (lune, étoiles),
-  //              4 paysage de fond, 5 tapis de pétales au sol
-  ramps: [cfg.RAMP_BLOSSOM, cfg.RAMP_WOOD, cfg.RAMP_GRASS, cfg.RAMP, cfg.RAMP_LANDSCAPE,
-    [[' '], cfg.PETAL_GROUND_GLYPHS.slice(0, 2), cfg.PETAL_GROUND_GLYPHS.slice(2, 4)], cfg.RAMP, cfg.RAMP],
+  // catégories : 0 fleurs/pétales, 1 bois, 2 herbe proche, 3 lumières (lune, étoiles),
+  //              4 roche (collines, montagnes), 5 tapis de pétales au sol, 6 plaine lointaine, 7 brume
+  ramps: [cfg.RAMP_BLOSSOM, cfg.RAMP_WOOD, cfg.RAMP_GRASS, cfg.RAMP, cfg.RAMP_ROCK,
+    [[' '], cfg.PETAL_GROUND_GLYPHS.slice(0, 2), cfg.PETAL_GROUND_GLYPHS.slice(2, 4)], cfg.RAMP_PLAIN, cfg.RAMP_HAZE],
+  // traits orientés par famille, et couverture de la case sous laquelle ils remplacent la rampe
+  // (bois : rameaux fins et bords du tronc ; herbe et roche : partout où la scène en demande)
+  familyGlyphs: [null, cfg.WOOD_GLYPHS, cfg.GRASS_GLYPHS, null, cfg.RIDGE_GLYPHS, null, null, null],
+  lineCov: [0, 0.72, 1.01, 0, 1.01, 0, 0, 0],
+  contourGlyphs: cfg.CROWN_CONTOUR,
   orientedGlyphs: cfg.PETAL_GLYPHS,
   groundGlyphs: cfg.PETAL_GROUND_GLYPHS,
   supersample: cfg.SUPERSAMPLE,
   hysteresis: cfg.HYSTERESIS,
   glow: cfg.GLOW,
+  aerial: cfg.AERIAL,
   palette: {
     background: C.background,
-    categories: [[C.blossom, C.blossomDeep], [C.wood, C.woodBark], [C.grass, C.grassTip], [C.star, C.moon],
-      [C.landscape, C.landscapeFar], [C.blossom, C.blossomDeep], [C.star, C.star], [C.star, C.star]],
+    haze: C.haze,
+    // [ombre ou ton A, ton B, lumière]
+    categories: [[C.blossom, C.blossomDeep, C.blossomLight], [C.wood, C.woodBark, C.woodLight], [C.grass, C.grassTip],
+      [C.star, C.moon], [C.rock, C.rockFar], [C.blossom, C.blossomDeep], [C.plain, C.grassTip], [C.haze, C.rockFar]],
   },
-  priority: [1.5, 1, 0.75, 1.3, 0.5, 0.95, 0, 0],
+  priority: [1.5, 1, 0.75, 1.3, 0.5, 0.95, 0.7, 0.55],
   // le rose est protégé de la teinte du jour/nuit ; le décor la prend franchement
-  tintAmount: [0.15, 0.85, 0.85, 0, 1, 0.15, 0, 0],
-  gain: [1, decorGain(0.95), decorGain(1.0), 1, decorGain(0.9), 0.86, 1, 1],
-  dim: [0.62, decorDim(0.66), decorDim(0.62), 0.55, decorDim(0.68), 0.72, 0.55, 0.55],
+  tintAmount: [0.15, 0.85, 0.85, 0, 1, 0.15, 0.9, 1],
+  gain: [1, decorGain(0.95), decorGain(1.0), 1, decorGain(0.9), 0.86, decorGain(0.9), decorGain(0.9)],
+  dim: [0.5, decorDim(0.5), decorDim(0.5), 0.55, decorDim(0.6), 0.72, decorDim(0.55), decorDim(0.6)],
+  lightAmount: [0.35, 0.45, 0, 0, 0, 0.3, 0, 0],
   catExposure: [1, 1.3 * DB, 1.1 * DB, 1, 1, 1, 1, 1],
   glowWeight: [1, 0.22, 0.12, 1, 0, 0.45, 0, 0],
   orientedCategory: 0,
   occluders: [1, 1, 0, 1, 0, 0, 0, 0], // un pétale passe devant l'herbe, le tapis et le paysage, pas devant le bois ni les fleurs
   gamma: 1,
 });
+const hazeBase = hexToVec3(C.haze);
+const hazeNow = new THREE.Vector3();
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(cfg.CAMERA.fov, 1, 0.1, 260);
@@ -194,8 +206,7 @@ const ndcV = new THREE.Vector3();
 function pickTwig(clientX, clientY) {
   if (!tree.data) return -1;
   const r = canvas.getBoundingClientRect();
-  const cellCss = (ascii.atlas.cellW / ascii.dpr);
-  const maxD = cellCss * 3.2;
+  const maxD = 22; // px CSS : la tolérance ne dépend pas de la finesse de la grille
   let best = -1, bestD = maxD;
   const nodes = tree.data.nodes;
   for (let i = 0; i < nodes.length; i++) {
@@ -262,6 +273,8 @@ function applyCycles() {
   ascii.setHorizon(s.glow, s.glowDir);
   ascii.setGlow(cfg.GLOW * (1 + 0.5 * s.night));
   landscape.setSkyLight(s.skyLight);
+  // brume : suit la lumière du ciel (plus sombre la nuit) et la teinte de l'éclairage
+  ascii.setHaze(hazeNow.copy(hazeBase).multiply(s.tint).multiplyScalar(0.5 + 0.5 * s.skyLight));
   ground.setSkyLight(s.skyLight);
   // tapis de pétales sous la couronne : présent en floraison, épais pendant la chute, fond au repos
   const p = cycles.bloom;
@@ -366,13 +379,14 @@ function autoQuality(frameMsNow, dt) {
 let frozen = false;
 let lastFrame = 0;
 const frameMs = 1000 / cfg.FPS;
-const stats = { frameMs: 0, cpuMs: 0 };
+const stats = { frameMs: 0, cpuMs: 0, frames: 0 };
 
 function frame(now) {
   requestAnimationFrame(frame);
   if (lastFrame && now - lastFrame < frameMs - 1.5) return;
   const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 1 / cfg.FPS;
   stats.frameMs = now - lastFrame;
+  stats.frames++;
   lastFrame = now;
   const t0 = performance.now();
 

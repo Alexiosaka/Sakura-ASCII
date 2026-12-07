@@ -1,10 +1,11 @@
 // Shaders des passes de traduction ASCII. Aucun lien avec la scène : seules les
-// quatre sorties décrites dans asciiMaterial.js font le contrat.
+// cinq sorties décrites dans asciiMaterial.js font le contrat.
 
 export const CATS = 8;              // catégories de couleur (deux vec4)
-export const MAX_LEVELS = 16;       // paliers par catégorie
+export const MAX_LEVELS = 24;       // paliers par catégorie
 export const MAX_VARIANTS = 8;      // variantes de glyphes par palier
-export const ORIENTED_GLYPHS = 10;  // 6 en vol + 4 posés à plat
+export const ORIENTED_GLYPHS = 10;  // pétales : 6 en vol + 4 posés à plat
+export const CONTOUR_GLYPHS = 8;    // contour de la couronne : haut, haut-droite, droite… haut-gauche
 
 export const FULLSCREEN_VERT = /* glsl */ `
 out vec2 vUv;
@@ -14,7 +15,7 @@ void main() {
 }`;
 
 const HASH_GLSL = /* glsl */ `
-// variante fixe par case : aucun aléatoire dans le temps
+// tirage fixe par case : aucun aléatoire dans le temps
 float cellHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -23,17 +24,22 @@ float cellHash(vec2 p) {
 
 // Passe 1 : moyenne pondérée (tente) des sous-échantillons de chaque case.
 // Le débord d'un sous-pixel sur les cases voisines adoucit les transitions quand un objet glisse.
+// En plus : barycentre de la couverture des fleurs et de la couverture totale dans la case
+// (sous-échantillons du cœur seulement), qui donne la direction d'un bord à travers la case.
 export const DOWNSAMPLE_FRAG = /* glsl */ `
 uniform sampler2D tData;
 uniform sampler2D tCat;
 uniform sampler2D tOriented;
 uniform sampler2D tCat2;
+uniform sampler2D tExtra;
 uniform int uSS;
 uniform ivec2 uSrcSize;
 layout(location = 0) out highp vec4 oData;
 layout(location = 1) out highp vec4 oCat;
 layout(location = 2) out highp vec4 oOriented;
 layout(location = 3) out highp vec4 oCat2;
+layout(location = 4) out highp vec4 oExtra;
+layout(location = 5) out highp vec4 oMoment;
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
   ivec2 base = cell * uSS;
@@ -41,7 +47,10 @@ void main() {
   vec4 c = vec4(0.0);
   vec4 c2 = vec4(0.0);
   vec4 o = vec4(0.0);
-  float wsum = 0.0;
+  vec4 e = vec4(0.0);
+  vec4 m = vec4(0.0);
+  float wsum = 0.0, msum = 0.0;
+  float fss = float(uSS);
   for (int j = -1; j <= 4; j++) {
     if (j > uSS) break;
     for (int i = -1; i <= 4; i++) {
@@ -51,35 +60,52 @@ void main() {
       float w = wx * wy;
       ivec2 q = clamp(base + ivec2(i, j), ivec2(0), uSrcSize - 1);
       vec4 sd = texelFetch(tData, q, 0);
+      vec4 sc = texelFetch(tCat, q, 0);
       // R = intensité, G = ton, B = éclat, A = couverture : on prémultiplie par la couverture
       d += w * vec4(sd.r * sd.a, sd.g * sd.a, sd.b * sd.a, sd.a);
-      c += w * texelFetch(tCat, q, 0);
+      c += w * sc;
       c2 += w * texelFetch(tCat2, q, 0);
       o += w * texelFetch(tOriented, q, 0);
+      e += w * texelFetch(tExtra, q, 0);
       wsum += w;
+      if (i >= 0 && j >= 0 && i < uSS && j < uSS) {
+        vec2 off = (vec2(float(i), float(j)) + 0.5) / fss - 0.5;
+        m += vec4(off * sc.x, off * sd.a);
+        msum += 1.0;
+      }
     }
   }
-  d /= wsum; c /= wsum; c2 /= wsum; o /= wsum;
+  d /= wsum; c /= wsum; c2 /= wsum; o /= wsum; e /= wsum;
   float tone = d.a > 1e-4 ? d.g / d.a : 0.0;
   oData = vec4(d.r, tone, d.b, d.a);
   oCat = c;
   oOriented = o;
   oCat2 = c2;
+  // trait : reste prémultiplié (force × couverture) ; motif et perspective : moyennes vraies
+  oExtra = vec4(e.xy, d.a > 1e-4 ? e.z / d.a : 0.0, d.a > 1e-4 ? e.w / d.a : 0.0);
+  oMoment = m / msum;
 }`;
 
-// Passe 2 : catégorie dominante, palier de densité (rampe propre à la catégorie) avec hystérésis,
-// glyphes orientés des pétales.
-// Sortie 0 : (palier, catégorie, intensité, glyphe orienté ou -1)  Sortie 1 : (ton, couverture, éclat)
+// Passe 2 : catégorie dominante, palier de sa rampe (choisi par l'encre mesurée des glyphes,
+// avec hystérésis), trait orienté ou contour, variante ancrée dans la scène, pétales.
+// Sortie 0 : (palier, catégorie, intensité, glyphe spécial : -1 aucun, 0–9 pétale, 100 + n glyphe n de l'atlas)
+// Sortie 1 : (ton, couverture, éclat, perspective aérienne)
+// Sortie 2 : (variante, classe d'angle ou secteur de contour, mode : 0 rampe / 1 trait / 2 contour, 0)
 export const STATE_FRAG = /* glsl */ `
 uniform sampler2D tData;
 uniform sampler2D tCat;
 uniform sampler2D tCat2;
 uniform sampler2D tOriented;
+uniform sampler2D tExtra;
+uniform sampler2D tMoment;
 uniform sampler2D tPrev;
+uniform sampler2D tPrev2;
+uniform sampler2D tRamp;
 uniform ivec2 uGrid;
 uniform float uLevels[${CATS}];
 uniform float uExpo[${CATS}];
 uniform float uHyst;
+uniform float uHystAbs;
 uniform float uExposure;
 uniform float uGamma;
 uniform float uReset;
@@ -92,16 +118,27 @@ uniform float uOrientedMinI;
 uniform float uOrientedCrowd;
 uniform vec4 uOccA; // catégories qui masquent une particule orientée (1) ou qu'elle recouvre (0, ex. le sol)
 uniform vec4 uOccB;
+uniform float uFamGlyph[${CATS * 4}]; // traits par famille [horizontal, \\, |, /] (indice d'atlas, -1 = rampe)
+uniform float uLineCov[${CATS}];      // un trait remplace la rampe sous cette couverture de la famille
+uniform float uLineMin;               // force minimale d'un trait
+uniform float uContour[${CONTOUR_GLYPHS}];
+uniform float uAerial;                // force de la perspective aérienne
+uniform float uHazeI;                 // intensité vers laquelle tend le lointain
 layout(location = 0) out highp vec4 oState;
 layout(location = 1) out highp vec4 oAux;
+layout(location = 2) out highp vec4 oState2;
 ${HASH_GLSL}
+float inkAt(int cat, int l) { return texelFetch(tRamp, ivec2(0, cat * ${MAX_LEVELS} + l), 0).b; }
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
   vec4 d = texelFetch(tData, cell, 0);
   vec4 c = texelFetch(tCat, cell, 0);
   vec4 c2 = texelFetch(tCat2, cell, 0);
   vec4 o = texelFetch(tOriented, cell, 0);
+  vec4 e = texelFetch(tExtra, cell, 0);
+  vec4 m = texelFetch(tMoment, cell, 0);
   vec4 prev = texelFetch(tPrev, cell, 0);
+  vec4 prev2 = texelFetch(tPrev2, cell, 0);
   bool hasPrev = uReset < 0.5;
   int oc = int(uOrientedCategory + 0.5);
 
@@ -117,19 +154,88 @@ void main() {
     float ps = pc < 4 ? sA[pc] : sB[pc - 4];
     if (ps > 0.0 && ps >= best * 0.8) cat = pc;
   }
+  // la case précédente était dessinée par la même famille (rampe, trait ou contour : pas un pétale)
+  bool prevSame = hasPrev && pc == cat && (prev.w < 0.0 || prev.w >= 99.0);
 
+  // perspective aérienne : le lointain se resserre vers une intensité de brume (moins de contraste)
+  float aer = clamp(e.w * uAerial, 0.0, 1.0);
   float I = clamp(pow(max(d.r * uExposure * uExpo[cat], 0.0), uGamma), 0.0, 1.0);
-  // palier avec hystérésis : on ne quitte un palier que si l'on s'en éloigne nettement
-  float levels = uLevels[cat];
-  float raw = I * levels;
-  float lvl = min(floor(raw), levels - 1.0);
-  if (hasPrev && prev.w < 0.0 && pc == cat) {
-    float pl = prev.x;
-    if (abs(raw - (pl + 0.5)) < 0.5 + uHyst) lvl = min(pl, levels - 1.0);
+  I = mix(I, uHazeI, aer * 0.4);
+
+  // palier : le glyphe dont l'encre (rangée, normalisée) est la plus proche de l'intensité ;
+  // on ne quitte un palier que si l'on sort nettement de sa plage (hystérésis en unités d'encre)
+  int L = int(uLevels[cat] + 0.5);
+  int lvl = 0;
+  for (int l = 1; l < ${MAX_LEVELS}; l++) {
+    if (l >= L) break;
+    if (I >= 0.5 * (inkAt(cat, l - 1) + inkAt(cat, l))) lvl = l;
+  }
+  if (prevSame) {
+    int p = int(prev.x + 0.5);
+    if (p < L) {
+      float ip = inkAt(cat, p);
+      float lo = p > 0 ? 0.5 * (inkAt(cat, p - 1) + ip) : -1.0;
+      float hi = p < L - 1 ? 0.5 * (ip + inkAt(cat, p + 1)) : 2.0;
+      float gap = (p > 0 ? ip - inkAt(cat, p - 1) : 0.0) + (p < L - 1 ? inkAt(cat, p + 1) - ip : 0.0);
+      float margin = max(uHyst * gap, uHystAbs);
+      if (I > lo - margin && I < hi + margin) lvl = p;
+    }
+  }
+
+  // variante du palier : tirée du motif ancré dans la scène (elle glisse avec elle), avec hystérésis
+  int row = cat * ${MAX_LEVELS} + lvl;
+  float nv = texelFetch(tRamp, ivec2(0, row), 0).g;
+  float pv = clamp(e.z, 0.0, 0.9999) * max(nv, 1.0);
+  float variant = min(floor(pv), max(nv - 1.0, 0.0));
+  if (prevSame && int(prev.x + 0.5) == lvl) {
+    float q = prev2.x;
+    if (q < nv && abs(pv - (q + 0.5)) < 0.8) variant = q;
   }
 
   float outI = I;
   float glyph = -1.0;
+  float bin = -1.0;
+  float mode = 0.0; // 0 rampe, 1 trait, 2 contour (gardé d'une image à l'autre : hystérésis des bascules)
+  float famW = cat < 4 ? c[cat] : c2[cat - 4];
+  bool wasLine = prevSame && prev2.z > 0.5 && prev2.z < 1.5;
+  bool wasContour = prevSame && prev2.z > 1.5;
+
+  // trait orienté (bois fin, brins d'herbe penchés, crêtes et hachures) : direction donnée par la scène
+  float strength = length(e.xy) / max(famW, 1e-3);
+  if (lvl > 0 && strength > uLineMin - (wasLine ? 0.15 : 0.0) && famW < uLineCov[cat] + (wasLine ? 0.12 : 0.0)) {
+    float t = 2.0 * atan(e.y, e.x) / 3.14159265; // -2..2 ; 0 = horizontal, 1 = montante, ±2 = horizontal
+    float b = mod(floor(t + 0.5), 4.0);          // 0 horizontal, 1 montante, 2 verticale, 3 descendante
+    float pb = prev2.y;
+    if (wasLine && pb >= 0.0) {
+      float dd = abs(mod(t - pb + 2.0, 4.0) - 2.0);
+      if (dd < 0.7) b = pb;
+    }
+    int gi = b < 0.5 ? 0 : (b < 1.5 ? 3 : (b < 2.5 ? 2 : 1));
+    float g = uFamGlyph[cat * 4 + gi];
+    if (g >= 0.0) { glyph = 100.0 + g; bin = b; mode = 1.0; }
+  }
+
+  // contour de la couronne : case à moitié couverte de fleurs, au bord extérieur
+  float hc = wasContour ? 0.08 : 0.0;
+  // seulement sur la silhouette extérieure (case en partie vide : ciel), jamais dans les creux entre grappes
+  if (cat == 0 && glyph < 0.0 && uContour[0] >= 0.0 && c.x > 0.12 - hc && c.x < 0.8 + hc && d.a < 0.8 + hc && lvl > 0) {
+    vec2 mm = m.xy / max(c.x, 1e-3);
+    if (length(mm) > 0.1 - 0.5 * hc) {
+      vec2 n = -normalize(mm);                     // normale sortante (vers le vide)
+      ivec2 nb = clamp(cell + ivec2(round(n * 1.3)), ivec2(0), uGrid - 1);
+      if (texelFetch(tCat, nb, 0).x < 0.1 + hc) {
+        float phi = degrees(atan(n.y, n.x));
+        float sec = (90.0 - phi) / 45.0;
+        float k = mod(floor(sec + 0.5), 8.0);
+        // secteur précédent gardé tant qu'on n'en sort pas nettement
+        if (wasContour && prev2.y >= 0.0 && abs(mod(sec - prev2.y + 4.0, 8.0) - 4.0) < 0.75) k = prev2.y;
+        glyph = 100.0 + uContour[int(k)];
+        bin = k;
+        mode = 2.0;
+      }
+    }
+  }
+
   float ow = o.x;
   // ce qui masque la particule dans la case : catégories « occultantes », sans la particule elle-même
   float occ = max(0.0, dot(c, uOccA) + dot(c2, uOccB) - ow * uOccA[oc]);
@@ -154,102 +260,126 @@ void main() {
       } else {
         vec2 cs = o.yz / ow;
         float a = 0.5 * atan(cs.y, cs.x) / 3.14159265; // -0.5..0.5, 0 = horizontal
-        float bin = mod(floor(a * 4.0 + 0.5), 4.0);    // 0 horizontal, 1 montante, 2 verticale, 3 descendante
-        glyph = bin < 0.5 ? 0.0 : (bin < 1.5 ? 3.0 : (bin < 2.5 ? 2.0 : 1.0));
+        float pb = mod(floor(a * 4.0 + 0.5), 4.0);    // 0 horizontal, 1 montante, 2 verticale, 3 descendante
+        glyph = pb < 0.5 ? 0.0 : (pb < 1.5 ? 3.0 : (pb < 2.5 ? 2.0 : 1.0));
         if (face > 0.74) glyph = 5.0;
         else if (face > 0.5) glyph = 4.0;
       }
       outI = pOut;
       cat = oc;
-      lvl = 0.0;
+      lvl = 0;
+      bin = -1.0;
+      mode = 0.0;
+      aer = 0.0;
     }
   }
 
-  oState = vec4(lvl, float(cat), outI, glyph);
-  oAux = vec4(d.y, d.a, d.a > 1e-4 ? d.z / d.a : 0.0, 0.0);
+  oState = vec4(float(lvl), float(cat), outI, glyph);
+  oAux = vec4(d.y, d.a, d.a > 1e-4 ? d.z / d.a : 0.0, aer);
+  oState2 = vec4(variant, bin, mode, 0.0);
 }`;
 
-// Couleur d'une case : deux teintes par catégorie mélangées par le ton, un gain, un plancher
-// de luminosité, puis (en partie, selon la catégorie) la teinte de l'éclairage.
+// Couleur d'une case : deux teintes par catégorie mélangées par le ton, un plancher de luminosité,
+// une troisième teinte (lumière) vers laquelle tendent les cases les plus intenses, la teinte de
+// l'éclairage, puis la perspective aérienne (le lointain tend vers la couleur de la brume).
+// Tout est continu : aucune marche de couleur d'un palier à l'autre.
 export const PALETTE_GLSL = /* glsl */ `
 uniform vec3 uCatA[${CATS}];
 uniform vec3 uCatB[${CATS}];
+uniform vec3 uCatL[${CATS}];
+uniform float uLightAmt[${CATS}];
 uniform float uGain[${CATS}];
 uniform float uDim[${CATS}];
 uniform float uTintAmt[${CATS}];
 uniform vec3 uTint;
-vec3 cellColor(int cat, float tone, float I) {
-  vec3 col = mix(uCatA[cat], uCatB[cat], clamp(tone, 0.0, 1.0)) * uGain[cat];
-  col *= mix(uDim[cat], 1.0, I);
-  return mix(col, col * uTint, uTintAmt[cat]);
+uniform vec3 uHaze;
+vec3 cellColor(int cat, float tone, float I, float aer) {
+  vec3 base = mix(uCatA[cat], uCatB[cat], clamp(tone, 0.0, 1.0));
+  vec3 col = base * mix(uDim[cat], 1.0, smoothstep(0.0, 0.7, I));
+  col = mix(col, uCatL[cat], smoothstep(0.5, 1.0, I) * uLightAmt[cat]);
+  col *= uGain[cat];
+  col = mix(col, col * uTint, uTintAmt[cat]);
+  return mix(col, uHaze, aer * 0.7);
 }
 // pétale isolé : toujours rose franc (jamais assombri vers le gris), un peu plus sombre posé au sol
 vec3 petalColor(float tone, float I, bool lying) {
   vec3 col = mix(uCatA[0], uCatB[0], clamp(tone, 0.0, 1.0)) * mix(0.86, 1.0, I) * (lying ? 0.92 : 1.0);
+  col = mix(col, uCatL[0], 0.25 * smoothstep(0.6, 1.0, I) * uLightAmt[0]);
   return mix(col, col * uTint, uTintAmt[0]);
-}`;
+}
+bool isPetal(float w) { return w >= 0.0 && w < 99.0; }`;
 
-// Halo : source calculée à la volée + flou horizontal (à la résolution des cases)
-export const GLOW_H_FRAG = /* glsl */ `
+// Halo : source à la résolution des cases (couleur × intensité × poids de la famille)
+export const GLOW_SRC_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tAux;
-uniform ivec2 uGrid;
-uniform float uLevels[${CATS}];
 uniform float uGlowW[${CATS}];
 uniform float uFlashGlow;
 ${PALETTE_GLSL}
 layout(location = 0) out highp vec4 oColor;
-vec3 src(ivec2 c) {
-  c = clamp(c, ivec2(0), uGrid - 1);
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(tState, c, 0);
   vec4 aux = texelFetch(tAux, c, 0);
   int cat = int(st.y + 0.5);
   vec3 s = vec3(0.0);
-  if (st.w >= 0.0) s = petalColor(aux.x, st.z, st.w > 5.5) * 0.6 * uGlowW[0];
-  else if (st.x > 0.0) s = cellColor(cat, aux.x, st.z) * (st.x / max(uLevels[cat] - 1.0, 1.0)) * uGlowW[cat];
+  if (isPetal(st.w)) s = petalColor(aux.x, st.z, st.w > 5.5) * 0.6 * uGlowW[0];
+  else if (st.x > 0.5 || st.w >= 99.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat];
   // éclat bref (éclosion au clic) : un halo rose qui s'ajoute puis s'éteint
-  return s + mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;
-}
+  s += mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;
+  oColor = vec4(s, 1.0);
+}`;
+
+// Flou séparable du halo, à pas exprimé en cases (uStep) : son rayon reste le même en pixels
+// quelle que soit la finesse de la grille (échantillonnage bilinéaire entre les cases).
+export const GLOW_H_FRAG = /* glsl */ `
+uniform sampler2D tSrc;
+uniform ivec2 uGrid;
+uniform float uStep;
+layout(location = 0) out highp vec4 oColor;
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy);
-  vec3 s = src(c) * 0.2;
-  s += (src(c + ivec2(1, 0)) + src(c - ivec2(1, 0))) * 0.17;
-  s += (src(c + ivec2(2, 0)) + src(c - ivec2(2, 0))) * 0.12;
-  s += (src(c + ivec2(3, 0)) + src(c - ivec2(3, 0))) * 0.07;
-  s += (src(c + ivec2(4, 0)) + src(c - ivec2(4, 0))) * 0.04;
+  vec2 px = vec2(1.0 / float(uGrid.x), 0.0) * uStep;
+  vec2 uv = gl_FragCoord.xy / vec2(uGrid);
+  vec3 s = texture(tSrc, uv).rgb * 0.2;
+  s += (texture(tSrc, uv + px).rgb + texture(tSrc, uv - px).rgb) * 0.17;
+  s += (texture(tSrc, uv + 2.0 * px).rgb + texture(tSrc, uv - 2.0 * px).rgb) * 0.12;
+  s += (texture(tSrc, uv + 3.0 * px).rgb + texture(tSrc, uv - 3.0 * px).rgb) * 0.07;
+  s += (texture(tSrc, uv + 4.0 * px).rgb + texture(tSrc, uv - 4.0 * px).rgb) * 0.04;
   oColor = vec4(s, 1.0);
 }`;
 
 export const GLOW_V_FRAG = /* glsl */ `
 uniform sampler2D tSrc;
 uniform ivec2 uGrid;
+uniform float uStep;
 layout(location = 0) out highp vec4 oColor;
-vec3 at(ivec2 c) { return texelFetch(tSrc, clamp(c, ivec2(0), uGrid - 1), 0).rgb; }
 void main() {
-  ivec2 c = ivec2(gl_FragCoord.xy);
-  vec3 s = at(c) * 0.3;
-  s += (at(c + ivec2(0, 1)) + at(c - ivec2(0, 1))) * 0.22;
-  s += (at(c + ivec2(0, 2)) + at(c - ivec2(0, 2))) * 0.1;
-  s += (at(c + ivec2(0, 3)) + at(c - ivec2(0, 3))) * 0.03;
+  vec2 px = vec2(0.0, 1.0 / float(uGrid.y)) * uStep;
+  vec2 uv = gl_FragCoord.xy / vec2(uGrid);
+  vec3 s = texture(tSrc, uv).rgb * 0.3;
+  s += (texture(tSrc, uv + px).rgb + texture(tSrc, uv - px).rgb) * 0.22;
+  s += (texture(tSrc, uv + 2.0 * px).rgb + texture(tSrc, uv - 2.0 * px).rgb) * 0.1;
+  s += (texture(tSrc, uv + 3.0 * px).rgb + texture(tSrc, uv - 3.0 * px).rgb) * 0.03;
   oColor = vec4(s, 1.0);
 }`;
 
 // Table des rampes : texture (MAX_VARIANTS × CATS·MAX_LEVELS) ; R = indice du glyphe dans l'atlas,
-// G (colonne 0) = nombre de variantes du palier.
+// G (colonne 0) = nombre de variantes du palier, B (colonne 0) = position d'encre du palier (0–1).
 const GLYPH_PICK_GLSL = /* glsl */ `
 uniform sampler2D tRamp;
 uniform float uOrientedGlyph[${ORIENTED_GLYPHS}];
-${HASH_GLSL}
-float pickGlyph(vec4 st, ivec2 cell) {
+float pickGlyph(vec4 st, vec4 st2) {
   float g = -1.0;
-  if (st.w >= 0.0) {
+  if (st.w >= 99.0) {
+    g = st.w - 100.0;
+  } else if (st.w >= 0.0) {
     g = uOrientedGlyph[int(st.w + 0.5)];
   } else {
     int l = int(st.x + 0.5);
     if (l > 0) {
       int row = int(st.y + 0.5) * ${MAX_LEVELS} + l;
       float n = texelFetch(tRamp, ivec2(0, row), 0).g;
-      int k = int(min(floor(cellHash(vec2(cell)) * n), n - 1.0));
+      int k = int(min(st2.x, n - 1.0));
       g = texelFetch(tRamp, ivec2(k, row), 0).r;
     }
   }
@@ -259,6 +389,7 @@ float pickGlyph(vec4 st, ivec2 cell) {
 // Passe finale : fond (avec lueur basse à l'horizon), halo additif, glyphes nets à la résolution de l'écran.
 export const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D tState;
+uniform sampler2D tState2;
 uniform sampler2D tAux;
 uniform sampler2D tGlow;
 uniform sampler2D tAtlas;
@@ -296,12 +427,12 @@ void main() {
     ivec2 cell = px / uCellPx;
     ivec2 inPx = px - cell * uCellPx;
     vec4 st = texelFetch(tState, cell, 0);
-    float g = pickGlyph(st, cell);
+    float g = pickGlyph(st, texelFetch(tState2, cell, 0));
     if (g >= 0.0) {
       float a = texelFetch(tAtlas, ivec2(int(g + 0.5) * uCellPx.x + inPx.x, inPx.y), 0).r;
       if (a > 0.0) {
         vec4 aux = texelFetch(tAux, cell, 0);
-        vec3 gc = st.w >= 0.0 ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z);
+        vec3 gc = isPetal(st.w) ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
         col += a * gc * (1.0 + aux.z * uFlashGain);
       }
     }
@@ -309,10 +440,11 @@ void main() {
   oColor = vec4(col, 1.0);
 }`;
 
-// Sonde de test : indice de glyphe (+1) et catégorie par case, en octets lisibles.
+// Sonde de test : indice de glyphe (+1), catégorie, pétale (+1) par case, en octets lisibles.
 // uMode 1 : couleur réelle du glyphe (même calcul que la passe finale), pour vérifier les couleurs.
 export const PROBE_FRAG = /* glsl */ `
 uniform sampler2D tState;
+uniform sampler2D tState2;
 uniform sampler2D tAux;
 uniform int uMode;
 ${PALETTE_GLSL}
@@ -321,12 +453,12 @@ layout(location = 0) out highp vec4 oColor;
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(tState, cell, 0);
-  float g = pickGlyph(st, cell);
+  float g = pickGlyph(st, texelFetch(tState2, cell, 0));
   if (uMode == 1) {
     vec4 aux = texelFetch(tAux, cell, 0);
-    vec3 gc = g < 0.0 ? vec3(0.0) : st.w >= 0.0 ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z);
+    vec3 gc = g < 0.0 ? vec3(0.0) : isPetal(st.w) ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
     oColor = vec4(clamp(gc, 0.0, 1.0), 1.0);
   } else {
-    oColor = vec4((g + 1.0) / 255.0, st.y / 255.0, (st.w + 1.0) / 255.0, 1.0);
+    oColor = vec4((g + 1.0) / 255.0, st.y / 255.0, isPetal(st.w) ? (st.w + 1.0) / 255.0 : 0.0, 1.0);
   }
 }`;

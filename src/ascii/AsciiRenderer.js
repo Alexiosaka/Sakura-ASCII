@@ -1,13 +1,14 @@
 // Traduction d'une scène three.js en caractères, entièrement sur GPU.
 // Module indépendant : il ne connaît que le contrat de asciiMaterial.js.
 //
-//   scène ──(MRT, sous-échantillonnée SS×SS par case)──► moyenne par case
-//        ──► catégorie + palier de sa rampe + hystérésis (ping-pong) ──► halo (flou H+V) ──► glyphes à l'écran
+//   scène ──(MRT ×5, sous-échantillonnée SS×SS par case)──► moyenne par case (+ barycentre des bords)
+//        ──► catégorie, palier choisi par l'encre, trait orienté / contour, variante ancrée (ping-pong)
+//        ──► halo (source + flou H+V à pas constant en pixels) ──► glyphes à l'écran
 import * as THREE from 'three';
 import { buildGlyphAtlas } from './glyphAtlas.js';
 import {
-  FULLSCREEN_VERT, DOWNSAMPLE_FRAG, STATE_FRAG, GLOW_H_FRAG, GLOW_V_FRAG, COMPOSITE_FRAG, PROBE_FRAG,
-  CATS, MAX_LEVELS, MAX_VARIANTS, ORIENTED_GLYPHS,
+  FULLSCREEN_VERT, DOWNSAMPLE_FRAG, STATE_FRAG, GLOW_SRC_FRAG, GLOW_H_FRAG, GLOW_V_FRAG, COMPOSITE_FRAG, PROBE_FRAG,
+  CATS, MAX_LEVELS, MAX_VARIANTS, ORIENTED_GLYPHS, CONTOUR_GLYPHS,
 } from './shaders.js';
 
 export { ASCII_OUTPUT_GLSL, asciiShaderMaterial } from './asciiMaterial.js';
@@ -17,6 +18,9 @@ const TRI = new THREE.BufferGeometry();
 TRI.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
 TRI.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
 const ORTHO = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// taille de case de référence (px CSS) pour le rayon du halo : celle de la grille d'origine (12 px)
+const GLOW_REF_CELL = [7, 14];
 
 class Pass {
   constructor(fragmentShader, uniforms) {
@@ -63,17 +67,22 @@ export class AsciiRenderer {
   /**
    * @param {THREE.WebGLRenderer} renderer
    * @param {object} o
-   *   fontSize, fontFamily, lineHeight
-   *   ramps           : une rampe par catégorie (tableau de paliers, chacun tableau de caractères ; palier 0 = vide)
-   *   orientedGlyphs  : 6 glyphes [horizontal, \\, |, /, biais, face] ; groundGlyphs : 4 glyphes plats (posés)
-   *   palette         : { background, categories: [[a, b] …] } en '#rrggbb'
-   *   par catégorie   : priority, tintAmount, gain, dim, glowWeight, exposure, occluders
-   *   supersample, hysteresis, glow, exposure, gamma, orientedMinI, flashGlow, flashGain
+   *   fontSize, fontFamily, fontWeight, lineHeight
+   *   ramps           : une rampe par catégorie (tableau de paliers, chacun tableau de caractères ; palier 0 = vide),
+   *                     rangée automatiquement par encre mesurée
+   *   familyGlyphs    : par catégorie, 4 traits [horizontal, \\, |, /] (null = aucun ; '' dans la liste = rampe)
+   *   lineCov         : par catégorie, couverture sous laquelle un trait remplace la rampe (1.01 = toujours permis)
+   *   contourGlyphs   : 8 glyphes de contour de la couronne [haut, haut-droite, droite, bas-droite, bas, bas-gauche, gauche, haut-gauche]
+   *   orientedGlyphs  : 6 glyphes de pétale [horizontal, \\, |, /, biais, face] ; groundGlyphs : 4 glyphes plats (posés)
+   *   palette         : { background, haze, categories: [[ombre/a, b, lumière] …] } en '#rrggbb'
+   *   par catégorie   : priority, tintAmount, gain, dim, lightAmount, glowWeight, exposure, occluders
+   *   supersample, hysteresis, glow, exposure, gamma, aerial, hazeI, inkGamma, inkMix, orientedMinI, flashGlow, flashGain
    */
   constructor(renderer, o) {
     this.renderer = renderer;
     this.o = {
-      supersample: 3, hysteresis: 0.2, glow: 0.35, exposure: 1, gamma: 1,
+      supersample: 3, hysteresis: 0.2, hystAbs: 0.03, glow: 0.35, exposure: 1, gamma: 1,
+      fontWeight: 'normal', aerial: 1, hazeI: 0.16, inkGamma: 0.5, inkMix: 0.6, lineMin: 0.45,
       orientedCategory: 0, orientedDominance: 0.55, orientedMinCov: 0.06, orientedCrowd: 1.6, orientedMinI: 0.2,
       flashGlow: 1.4, flashGain: 0.6,
       ...o,
@@ -83,20 +92,29 @@ export class AsciiRenderer {
     O.tintAmount = fill(O.tintAmount, CATS, 0.25);
     O.gain = fill(O.gain, CATS, 1);
     O.dim = fill(O.dim, CATS, 0.55);
+    O.lightAmount = fill(O.lightAmount, CATS, 0);
     O.glowWeight = fill(O.glowWeight, CATS, 1);
     O.catExposure = fill(O.catExposure, CATS, 1);
     O.occluders = fill(O.occluders, CATS, 1);
+    O.lineCov = fill(O.lineCov, CATS, 0);
     this.cols = 1; this.rows = 1; this.dpr = 0;
     this.atlas = null;
     this.reset = true;
 
+    const gl = renderer.getContext();
+    this.maxDrawBuffers = gl.getParameter(gl.MAX_DRAW_BUFFERS);
+    if (this.maxDrawBuffers < 6) console.warn(`[sakura] carte graphique limitée à ${this.maxDrawBuffers} sorties simultanées (6 attendues) : le rendu peut être incomplet`);
+
     const palette = {
       uCatA: { value: Array.from({ length: CATS }, () => new THREE.Vector3()) },
       uCatB: { value: Array.from({ length: CATS }, () => new THREE.Vector3()) },
+      uCatL: { value: Array.from({ length: CATS }, () => new THREE.Vector3()) },
+      uLightAmt: { value: O.lightAmount.slice() },
       uGain: { value: O.gain.slice() },
       uDim: { value: O.dim.slice() },
       uTintAmt: { value: O.tintAmount.slice() },
       uTint: { value: new THREE.Vector3(1, 1, 1) },
+      uHaze: { value: new THREE.Vector3(0.3, 0.33, 0.4) },
     };
     this.paletteUniforms = palette;
     this.rampTex = new THREE.DataTexture(new Float32Array(MAX_VARIANTS * CATS * MAX_LEVELS * 4), MAX_VARIANTS, CATS * MAX_LEVELS, THREE.RGBAFormat, THREE.FloatType);
@@ -112,12 +130,15 @@ export class AsciiRenderer {
     const v4 = (a, i) => new THREE.Vector4(a[i], a[i + 1], a[i + 2], a[i + 3]);
 
     this.down = new Pass(DOWNSAMPLE_FRAG, {
-      tData: { value: null }, tCat: { value: null }, tOriented: { value: null }, tCat2: { value: null },
+      tData: { value: null }, tCat: { value: null }, tOriented: { value: null }, tCat2: { value: null }, tExtra: { value: null },
       uSS: { value: 3 }, uSrcSize: { value: [1, 1] },
     });
     this.state = new Pass(STATE_FRAG, {
-      tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tOriented: { value: null }, tPrev: { value: null },
-      uGrid: gridI, uLevels: levels, uExpo: { value: O.catExposure.slice() }, uHyst: { value: O.hysteresis },
+      tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tOriented: { value: null },
+      tExtra: { value: null }, tMoment: { value: null }, tPrev: { value: null }, tPrev2: { value: null },
+      tRamp: { value: this.rampTex },
+      uGrid: gridI, uLevels: levels, uExpo: { value: O.catExposure.slice() },
+      uHyst: { value: O.hysteresis }, uHystAbs: { value: O.hystAbs },
       uExposure: { value: O.exposure }, uGamma: { value: O.gamma }, uReset: { value: 1 },
       uPrioA: { value: v4(O.priority, 0) }, uPrioB: { value: v4(O.priority, 4) },
       uOrientedCategory: { value: O.orientedCategory },
@@ -126,32 +147,41 @@ export class AsciiRenderer {
       uOrientedMinI: { value: O.orientedMinI },
       uOrientedCrowd: { value: O.orientedCrowd },
       uOccA: { value: v4(O.occluders, 0) }, uOccB: { value: v4(O.occluders, 4) },
+      uFamGlyph: { value: new Array(CATS * 4).fill(-1) },
+      uLineCov: { value: O.lineCov.slice() },
+      uLineMin: { value: O.lineMin },
+      uContour: { value: new Array(CONTOUR_GLYPHS).fill(-1) },
+      uAerial: { value: O.aerial },
+      uHazeI: { value: O.hazeI },
     });
-    this.glowH = new Pass(GLOW_H_FRAG, {
-      tState: { value: null }, tAux: { value: null }, uGrid: gridI, uLevels: levels,
+    this.glowSrc = new Pass(GLOW_SRC_FRAG, {
+      tState: { value: null }, tAux: { value: null },
       uGlowW: { value: O.glowWeight.slice() }, uFlashGlow: { value: O.flashGlow }, ...palette,
     });
-    this.glowV = new Pass(GLOW_V_FRAG, { tSrc: { value: null }, uGrid: gridI });
+    this.glowH = new Pass(GLOW_H_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
+    this.glowV = new Pass(GLOW_V_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
     this.composite = new Pass(COMPOSITE_FRAG, {
-      tState: { value: null }, tAux: { value: null }, tGlow: { value: null }, tAtlas: { value: null },
+      tState: { value: null }, tState2: { value: null }, tAux: { value: null }, tGlow: { value: null }, tAtlas: { value: null },
       uCellPx: { value: [1, 1] }, uOffsetPx: { value: [0, 0] }, uGrid: gridI,
       uBg: { value: new THREE.Vector3() }, uGlow: { value: O.glow }, uFlashGain: { value: O.flashGain },
       uInvVP: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
       uHzColor: { value: new THREE.Vector3() }, uHzDir: { value: new THREE.Vector3(1, 0, 0) },
       ...palette, ...glyphU,
     });
-    this.probe = new Pass(PROBE_FRAG, { tState: { value: null }, tAux: { value: null }, uMode: { value: 0 }, ...glyphU, ...palette });
+    this.probe = new Pass(PROBE_FRAG, { tState: { value: null }, tState2: { value: null }, tAux: { value: null }, uMode: { value: 0 }, ...glyphU, ...palette });
 
     this.setPalette(O.palette);
   }
 
-  /** Change la palette : { background, categories: [[a, b], …] }. */
+  /** Change la palette : { background, haze, categories: [[a, b, lumière?], …] }. */
   setPalette(p) {
     this.o.palette = p;
-    p.categories.forEach(([a, b], i) => {
+    p.categories.forEach(([a, b, l], i) => {
       hexToVec3(a, this.paletteUniforms.uCatA.value[i]);
       hexToVec3(b, this.paletteUniforms.uCatB.value[i]);
+      hexToVec3(l || a, this.paletteUniforms.uCatL.value[i]);
     });
+    if (p.haze) hexToVec3(p.haze, this.paletteUniforms.uHaze.value);
     this.setBackground(p.background);
   }
 
@@ -162,6 +192,9 @@ export class AsciiRenderer {
 
   /** Teinte multiplicative de l'éclairage (Vector3 ~1), appliquée selon tintAmount par catégorie. */
   setTint(v) { this.paletteUniforms.uTint.value.copy(v); }
+
+  /** Couleur de la brume (Vector3), vers laquelle tend le lointain. */
+  setHaze(v) { this.paletteUniforms.uHaze.value.copy(v); }
 
   setGlow(g) { this.composite.uniforms.uGlow.value = g; }
 
@@ -179,31 +212,59 @@ export class AsciiRenderer {
   }
 
   _buildAtlas(dpr) {
-    const { ramps, orientedGlyphs, groundGlyphs } = this.o;
+    const { ramps, orientedGlyphs, groundGlyphs, familyGlyphs = [], contourGlyphs } = this.o;
+    // 1. tous les caractères employés, puis l'atlas (qui mesure leur encre)
     const chars = [' '];
     const idx = (c) => { let i = chars.indexOf(c); if (i < 0) { chars.push(c); i = chars.length - 1; } return i; };
+    const rampsUsed = Array.from({ length: CATS }, (_, cat) => (ramps[cat] || ramps[ramps.length - 1]).slice(0, MAX_LEVELS));
+    rampsUsed.forEach((r) => r.forEach((lvl) => lvl.forEach(idx)));
+    [...orientedGlyphs.slice(0, 6), ...groundGlyphs.slice(0, 4)].forEach(idx);
+    familyGlyphs.forEach((set) => set && set.forEach((c) => c && idx(c)));
+    if (contourGlyphs) contourGlyphs.forEach(idx);
+    if (this.atlas) this.atlas.texture.dispose();
+    this.atlas = buildGlyphAtlas(chars, { fontSize: this.o.fontSize, fontFamily: this.o.fontFamily, fontWeight: this.o.fontWeight, lineHeight: this.o.lineHeight, dpr });
+    const ink = this.atlas.ink;
+
+    // 2. rampes rangées par encre croissante ; position d'encre de chaque palier (0–1)
     const data = this.rampTex.image.data;
     data.fill(0);
     const levelsU = this.state.uniforms.uLevels.value;
+    const { inkGamma, inkMix } = this.o;
+    this.sortedRamps = [];
     for (let cat = 0; cat < CATS; cat++) {
-      // un pétale se reconnaît à sa couleur (toujours rose) : les autres familles peuvent
-      // partager ses glyphes (l'herbe utilise | par exemple)
-      const allowed = (ramps[cat] || ramps[ramps.length - 1]).slice(0, MAX_LEVELS);
-      let last = [' '];
-      allowed.forEach((lvl, l) => {
-        const variants = (lvl.length ? lvl : last).slice(0, MAX_VARIANTS);
-        if (lvl.length) last = lvl;
+      const r = rampsUsed[cat];
+      const blank = r[0] && r[0].every((c) => c === ' ') ? [r[0]] : [[' ']];
+      const rest = (blank[0] === r[0] ? r.slice(1) : r).filter((lvl) => lvl.length);
+      const inkOf = (lvl) => lvl.reduce((s, c) => s + ink[idx(c)], 0) / lvl.length;
+      rest.sort((a, b) => inkOf(a) - inkOf(b));
+      const sorted = [...blank, ...rest].slice(0, MAX_LEVELS);
+      const L = sorted.length;
+      const maxInk = Math.max(1e-6, ...sorted.map(inkOf));
+      sorted.forEach((lvl, l) => {
+        const variants = lvl.slice(0, MAX_VARIANTS);
         const row = cat * MAX_LEVELS + l;
         variants.forEach((c, k) => { data[(row * MAX_VARIANTS + k) * 4] = idx(c); });
         data[row * MAX_VARIANTS * 4 + 1] = variants.length;
+        // position du palier : mélange d'un pas régulier et de l'encre réelle (perçue ~ racine de l'encre)
+        const lin = L > 1 ? l / (L - 1) : 0;
+        const byInk = Math.pow(inkOf(lvl) / maxInk, inkGamma);
+        data[row * MAX_VARIANTS * 4 + 2] = l === 0 ? 0 : inkMix * byInk + (1 - inkMix) * lin;
       });
-      levelsU[cat] = Math.max(2, allowed.length);
+      levelsU[cat] = Math.max(2, L);
+      this.sortedRamps.push(sorted.map((lvl) => lvl.join('')));
     }
     this.rampTex.needsUpdate = true;
+
+    // 3. glyphes spéciaux
     const g = this.glyphUniforms;
     [...orientedGlyphs.slice(0, 6), ...groundGlyphs.slice(0, 4)].forEach((c, i) => { g.uOrientedGlyph.value[i] = idx(c); });
-    if (this.atlas) this.atlas.texture.dispose();
-    this.atlas = buildGlyphAtlas(chars, { fontSize: this.o.fontSize, fontFamily: this.o.fontFamily, lineHeight: this.o.lineHeight, dpr });
+    const fam = this.state.uniforms.uFamGlyph.value;
+    fam.fill(-1);
+    familyGlyphs.forEach((set, cat) => set && set.slice(0, 4).forEach((c, i) => { fam[cat * 4 + i] = c ? idx(c) : -1; }));
+    const ct = this.state.uniforms.uContour.value;
+    ct.fill(-1);
+    if (contourGlyphs) contourGlyphs.slice(0, CONTOUR_GLYPHS).forEach((c, i) => { ct[i] = idx(c); });
+
     this.atlas.chars = chars;
     this.composite.uniforms.tAtlas.value = this.atlas.texture;
     this.composite.uniforms.uCellPx.value = [this.atlas.cellW, this.atlas.cellH];
@@ -222,6 +283,9 @@ export class AsciiRenderer {
     this.rows = Math.max(1, Math.floor(H / cellH));
     this.composite.uniforms.uOffsetPx.value = [Math.floor((W - this.cols * cellW) / 2), Math.floor((H - this.rows * cellH) / 2)];
     this.gridI.value = [this.cols, this.rows];
+    // halo : même rayon en pixels quelle que soit la finesse
+    this.glowH.uniforms.uStep.value = (GLOW_REF_CELL[0] * dpr) / cellW;
+    this.glowV.uniforms.uStep.value = (GLOW_REF_CELL[1] * dpr) / cellH;
     this._allocTargets();
     return { cols: this.cols, rows: this.rows, aspect: (this.cols * cellW) / (this.rows * cellH) };
   }
@@ -229,15 +293,21 @@ export class AsciiRenderer {
   /** Hauteur, en sous-échantillons, de la cible de rendu de la scène (pour l'épaisseur minimale projetée). */
   get sceneHeight() { return this.rows * this.o.supersample; }
 
+  /** Taille d'une case en px CSS. */
+  get cellCss() { return { w: this.atlas.cellW / this.dpr, h: this.atlas.cellH / this.dpr }; }
+
+  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT]; }
+
   _allocTargets() {
     const ss = this.o.supersample;
     const { cols, rows } = this;
-    for (const t of [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowA, this.glowB, this.probeRT]) t?.dispose();
-    this.sceneRT = makeTarget(cols * ss, rows * ss, { count: 4, depth: true });
-    this.cellRT = makeTarget(cols, rows, { count: 4 });
-    this.stateA = makeTarget(cols, rows, { count: 2 });
-    this.stateB = makeTarget(cols, rows, { count: 2 });
-    this.glowA = makeTarget(cols, rows);
+    for (const t of this._targets()) t?.dispose();
+    this.sceneRT = makeTarget(cols * ss, rows * ss, { count: 5, depth: true });
+    this.cellRT = makeTarget(cols, rows, { count: 6 });
+    this.stateA = makeTarget(cols, rows, { count: 3 });
+    this.stateB = makeTarget(cols, rows, { count: 3 });
+    this.glowS = makeTarget(cols, rows, { filter: THREE.LinearFilter });
+    this.glowA = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.glowB = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.probeRT = makeTarget(cols, rows, { type: THREE.UnsignedByteType });
     this.down.uniforms.uSS.value = ss;
@@ -251,7 +321,7 @@ export class AsciiRenderer {
     const prevClear = r.getClearColor(new THREE.Color());
     const prevAlpha = r.getClearAlpha();
 
-    // 1. scène dans les 4 cibles
+    // 1. scène dans les 5 cibles
     r.setRenderTarget(this.sceneRT);
     r.setClearColor(0x000000, 0);
     r.clear(true, true, false);
@@ -262,27 +332,26 @@ export class AsciiRenderer {
 
     // 2. moyenne par case
     const d = this.down.uniforms;
-    d.tData.value = this.sceneRT.textures[0];
-    d.tCat.value = this.sceneRT.textures[1];
-    d.tOriented.value = this.sceneRT.textures[2];
-    d.tCat2.value = this.sceneRT.textures[3];
+    const st = this.sceneRT.textures;
+    d.tData.value = st[0]; d.tCat.value = st[1]; d.tOriented.value = st[2]; d.tCat2.value = st[3]; d.tExtra.value = st[4];
     this.down.render(r, this.cellRT);
 
-    // 3. catégories, paliers + hystérésis
+    // 3. catégories, paliers, traits, variantes + hystérésis
     const s = this.state.uniforms;
-    s.tData.value = this.cellRT.textures[0];
-    s.tCat.value = this.cellRT.textures[1];
-    s.tOriented.value = this.cellRT.textures[2];
-    s.tCat2.value = this.cellRT.textures[3];
+    const ct = this.cellRT.textures;
+    s.tData.value = ct[0]; s.tCat.value = ct[1]; s.tOriented.value = ct[2]; s.tCat2.value = ct[3]; s.tExtra.value = ct[4]; s.tMoment.value = ct[5];
     s.tPrev.value = this.stateA.textures[0];
+    s.tPrev2.value = this.stateA.textures[2];
     s.uReset.value = this.reset ? 1 : 0;
     this.state.render(r, this.stateB);
     [this.stateA, this.stateB] = [this.stateB, this.stateA];
     this.reset = false;
 
     // 4. halo
-    this.glowH.uniforms.tState.value = this.stateA.textures[0];
-    this.glowH.uniforms.tAux.value = this.stateA.textures[1];
+    this.glowSrc.uniforms.tState.value = this.stateA.textures[0];
+    this.glowSrc.uniforms.tAux.value = this.stateA.textures[1];
+    this.glowSrc.render(r, this.glowS);
+    this.glowH.uniforms.tSrc.value = this.glowS.texture;
     this.glowH.render(r, this.glowA);
     this.glowV.uniforms.tSrc.value = this.glowA.texture;
     this.glowV.render(r, this.glowB);
@@ -293,6 +362,7 @@ export class AsciiRenderer {
     c.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
     c.tState.value = this.stateA.textures[0];
     c.tAux.value = this.stateA.textures[1];
+    c.tState2.value = this.stateA.textures[2];
     c.tGlow.value = this.glowB.texture;
     this.composite.render(r, null);
 
@@ -302,13 +372,14 @@ export class AsciiRenderer {
 
   /**
    * Lecture de la grille affichée (tests) :
-   * { cols, rows, glyph: Uint8Array (indice+1, 0 = vide), cat, oriented: Uint8Array (glyphe orienté+1, 0 = aucun), chars }
+   * { cols, rows, glyph: Uint8Array (indice+1, 0 = vide), cat, oriented: Uint8Array (glyphe de pétale+1, 0 = aucun), chars }
    */
   readCells(withColor = false) {
     const read = (mode) => {
       const u = this.probe.uniforms;
       u.tState.value = this.stateA.textures[0];
       u.tAux.value = this.stateA.textures[1];
+      u.tState2.value = this.stateA.textures[2];
       u.uMode.value = mode;
       this.probe.render(this.renderer, this.probeRT);
       const buf = new Uint8Array(this.cols * this.rows * 4);
@@ -326,7 +397,7 @@ export class AsciiRenderer {
   }
 
   dispose() {
-    for (const t of [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowA, this.glowB, this.probeRT]) t?.dispose();
+    for (const t of this._targets()) t?.dispose();
     this.atlas?.texture.dispose();
     this.rampTex.dispose();
   }

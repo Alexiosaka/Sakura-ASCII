@@ -1,8 +1,81 @@
 # Sakura ASCII — notes de passation (session du 7 décembre 2026)
 
-Cette session est la première de deux. La suivante refondra le **rendu ASCII** (finesse de la grille,
-rampes et choix des caractères, nuances de couleur) à partir de nouvelles références (`Référence/`).
-Ici on n'a touché **ni la taille des cases ni les rampes** : seulement la géométrie, la densité et le comportement.
+La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comportement sans toucher au rendu ASCII.
+La session 4 (section suivante) refond le rendu ASCII : finesse de la grille, rampes, traits orientés, nuances,
+perspective atmosphérique. Les sections 1 à 6 décrivent l'état d'avant la session 4.
+
+## Session 4 (7 décembre 2026) : refonte du rendu ASCII, avancement au point d'arrêt
+
+**État : phase 1 (prototype) terminée, en attente du choix de la finesse par défaut.** La phase 2
+(généralisation à toute la scène) peut repartir d'une session neuve à partir de cette section.
+Le dépôt git local (sans remote) existe depuis cette session : commit `35ae5d1` = état avant la refonte.
+
+### Fait (prototype réglé sur la vue de départ, jour et nuit)
+- **Contrat à 5 sorties** (`src/ascii/asciiMaterial.js`) : la 5e, `asciiExtra(dirÉcran, forceTrait, motif, aérien)`,
+  se règle avant `asciiOut*()` (zéro par défaut : ciel, étoiles, pétales inchangés).
+- **Atlas** (`glyphAtlas.js`) : police en gras (`FONT_WEIGHT`), **encre mesurée** de chaque glyphe. Les rampes sont
+  rangées automatiquement par encre ; la position d'un palier = `0,6 × √(encre/encre max) + 0,4 × pas régulier`
+  (`inkGamma`, `inkMix` dans `AsciiRenderer`). Le palier se choisit par l'intensité la plus proche de cette position :
+  **les scènes se calibrent en intensité, plus en nombre de paliers** (`BODY` du paysage supprimé).
+- **Passe d'état** (`shaders.js`) : hystérésis en unités d'encre (`max(HYSTERESIS × écart, 0,03)`) ; trait orienté par
+  famille (`WOOD_GLYPHS`, `GRASS_GLYPHS`, `RIDGE_GLYPHS`, ordre `[-, \, |, /]`), avec hystérésis de bascule et de classe
+  d'angle ; contour de la couronne (`CROWN_CONTOUR`, 8 côtés) **seulement sur la silhouette extérieure** (contre le
+  ciel) ; variante de glyphe tirée du **motif ancré dans la scène** (plus de `cellHash` d'écran, sauf pétales posés) ;
+  perspective aérienne : `I → mix(I, 0,16, 0,4 × aérien)` et couleur → `uHaze`.
+- **Moyenne par case** : 6 sorties (dont barycentre de la couverture des fleurs et de la couverture totale).
+- **Couleurs** : 3 teintes par famille (ombre/ton → lumière), tons continus, brume qui suit le cycle (`setHaze`).
+- **Halo** : source + flou H/V à pas en cases calculé pour garder le rayon de la grille 12 px (`GLOW_REF_CELL`).
+- **Familles** : 0 fleurs, 1 bois, 2 herbe proche, 3 ciel, **4 roche**, 5 tapis, **6 plaine**, **7 brume**.
+  - bois (`treeMesh.js`) : direction de la branche à l'écran, fibres d'écorce ancrées (u, longueur), motif ancré ;
+  - fleurs (`blossoms.js`) : grain léger ancré sur la position au repos ;
+  - sol (`ground.js`) : brins penchés par le vent (`/ \` sur les touffes), plaine à motif étiré le long du rayon issu
+    de l'arbre (6× au-delà de 26 m, 1× sous 14 m, couture d'angle fondue), brume au sol en plaques (32 → 40 m) ;
+  - reliefs (`landscape.js`) : crête en traits seulement où elle penche, corps de roche à intensité douce et variantes
+    de même encre, hachures parallèles à la crête sur les flancs raides, brume au pied, perspective aérienne par plan.
+- **Réglages** (bloc de tête) : `FONT_SIZE` 9, `FONT_WEIGHT`, `LINE_HEIGHT` 1, rampes `RAMP_*` (dont `RAMP_PLAIN`,
+  `RAMP_ROCK`, `RAMP_HAZE` ; `RAMP_LANDSCAPE` retirée), `WOOD/GRASS/RIDGE_GLYPHS`, `CROWN_CONTOUR`, couleurs
+  `woodLight`, `blossomLight`, `plain`, `rock`, `rockFar`, `haze` (`landscape*` retirées), `AERIAL`, `SUPERSAMPLE` 2.
+- **Divers** : tolérance de clic en px CSS fixes (22 px) ; `__sakura.stats.frames` (compteur d'images) ;
+  `tests/verify.mjs config` ne dépend plus de la valeur de `FONT_SIZE`.
+- **Outil** `node tools/finesse-shots.mjs [--sizes 11,9,7] [--perf] [--afk] [--ss n] [--html f] [--views …]` :
+  copies temporaires du HTML par finesse, captures (1600×900 et 1080p), vignette 320 px, FPS plafonné et non plafonné,
+  stabilité en rotation AFK (allers-retours A→B→A en ≤ 3 images, bruts et **pondérés par l'écart d'encre**).
+
+### Mesures (1920×1080, Edge headless, UHD 630, `SUPERSAMPLE` 2 ; avant = 12 px, `SUPERSAMPLE` 3)
+| | avant | 11 px | 9 px | 7 px |
+|---|---|---|---|---|
+| grille | 274×77 | 320×98 | 384×120 | 480×154 |
+| rAF p95 calme / pluie max (~2 400 pétales) | 16,8 / 16,8 | 16,8 / 16,8 | 16,8 / 16,8 | 16,8 / 16,8 |
+| images rendues sans vsync, pluie max | n. m. | 114 | 99 | 80 |
+| AFK : allers-retours / s / 1000 cases (bruts) | 46,8 | 31,9 | 78,1 | 199 |
+| AFK : idem pondérés par l'encre | 6,0 | 2,6 | 5,5 | 13,5 |
+| dont roche / fleurs / bois / herbe / tapis (pondérés) | 0,9 / 4,3 / 4,4 / 7,9 / 7,9 | 3,1 / 6,5 / 6,8 / 0,8 / 20,7 | 15,6 / 7,2 / 7,3 / 1,4 / 20,8 | 48 / 7,1 / 8,0 / 4,4 / 20,8 |
+
+- À `SUPERSAMPLE` 3 le prototype tombait à p95 33 ms (images sautées) : 2 donne la même taille d'échantillon en px
+  qu'avant (12 px × 3). Pendant la mesure AFK la lecture GPU par image ralentit le rendu (55 / 55 / 48 / 41 i/s) :
+  le mouvement par image y est plus grand qu'en vrai, surtout en 7 px.
+- « Non plafonné » : seule la mesure sous pluie est fiable (au calme, le navigateur sans vsync bride à ~52 i/s).
+- Captures et planches : `shots/session4/prototype/` (`planche-vue-depart.png`, `planche-vignettes-320.png`,
+  `planche-zoom-references.png`, `<taille>-vue-depart-jour|nuit.png`, `-sol-plongee`, `-sol-rasant`, `-paysage-110`,
+  `-1080-*`, `resume-prototype.json`, `resume-avant.json`) ; planches refaites par `python -I tools/prototype-sheets.py`. `shots/session4/avant-sakura-ascii.html` = HTML d'avant.
+- Vue plongeante : le motif étiré de la plaine ne dessine pas de rayons vers le tronc (étirement nul sous 14 m).
+
+### Reste à faire (phase 2, après le choix de la finesse)
+1. Mettre la finesse choisie par défaut (`FONT_SIZE` dans `src/config.js` et `src/config/defaults.js`).
+2. Stabilité : `verify.mjs stability` signale **1 case qui clignote** (≥ 8 changements en 2,5 s) à caméra fixe :
+   la trouver (probablement trait d'herbe ou brume) et la corriger. Le **tapis de pétales** fourmille en AFK
+   (20,8 contre 7,9) ; en 7 px, la **roche** aussi (48).
+3. Brume et plaine : la bande de brume (`-`) se lit encore en rangées à l'horizon, surtout la nuit ; revoir
+   `RAMP_HAZE` (sans `-` ?) et l'intensité. Lune : rampe `O 0 Q` qui se lit comme du texte, à revoir.
+4. Régler toutes les vues de `tests/compare.mjs` (tronc, sol rasant et plongeant, paysages 20/110/200/290°, aube,
+   crépuscule, nuit, couronne zoom, tapis, éclosion, graine spzwtq) ; pétales en vol avec les nouveaux traits.
+5. Test **`stability-afk`** dans `verify.mjs` (reprendre `afkMeasure` de `tools/finesse-shots.mjs`) : mesure (b)
+   pondérée avec un seuil, plus la mesure (a) (bande lointaine comparée à l'image précédente décalée).
+6. `perf` : seuil p95 ≤ 17,5 ms sous pluie max en 1080p (au lieu de < 34 ms). Qualité automatique : elle ne descend
+   jamais sous `SUPERSAMPLE` 2, donc ne fait plus rien par défaut ; décider s'il faut un autre levier.
+7. Tous les modes de `verify.mjs` verts, `npm test`, captures `compare.mjs` dans `shots/session4/avant|apres|comparaison`.
+8. Repli si `MAX_DRAW_BUFFERS < 6` : aujourd'hui un simple avertissement en console (8 sur l'UHD 630).
+9. Mettre à jour la section « Pipeline ASCII » ci-dessous avec le pipeline final.
 
 ## 1. État du projet
 
