@@ -85,6 +85,10 @@ void main() {
   // pourtour de la grappe : plus léger, il la détache de ses voisines
   float facing = dot(normalize(vC), V);
   I *= mix(0.4, 1.0, smoothstep(-0.2, 0.55, facing));
+  // transmission : quand la lumière vient de derrière (contre-jour), les pétales s'éclairent par
+  // transparence, surtout au pourtour des grappes (au couchant, le liseré doré de la couronne)
+  float trans = pow(max(dot(-V, uLightDir), 0.0), 2.0) * mix(1.0, 0.45, smoothstep(0.0, 0.8, facing));
+  I += 0.32 * trans * keyN;
   I *= vAO;
   I *= 1.0 + 0.6 * vFlash;
   // grain des pétales : léger, ancré sur la fleur (aucun scintillement), il nuance la grappe

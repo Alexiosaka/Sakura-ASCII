@@ -420,7 +420,7 @@ try {
     await grow(page);
     await page.evaluate(() => { __sakura.view(20, 78); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
     await page.waitForTimeout(2500);
-    const LIMITS = { total: 6.0, tapis: 8, roche: 5 };
+    const LIMITS = { total: 6.0, tapis: 8, roche: 5, herbe: 8 };
     const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
     const results = {};
     for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant'], [0.78, 'nuit']]) {
@@ -493,19 +493,30 @@ try {
         __sakura.setManualAfk(false);
         __sakura.afkFixedDt = 0;
         __sakura.afk = false;
-        const byFamW = {};
-        fam.forEach((f, i) => { if (cellsCat[i] / frames > 5) byFamW[f] = +((wrevCat[i] / secs) / (cellsCat[i] / frames) * 1000).toFixed(2); });
+        const byFamW = {}, famCells = {};
+        fam.forEach((f, i) => {
+          if (cellsCat[i] / frames <= 5) return;
+          byFamW[f] = +((wrevCat[i] / secs) / (cellsCat[i] / frames) * 1000).toFixed(2);
+          famCells[f] = Math.round(cellsCat[i] / frames);
+        });
         return {
           fps: +(frames / secs).toFixed(1),
           total: +((wrev / secs) / (inked / frames) * 1000).toFixed(2),
           byFamW,
+          famCells,
           bandeLointaine: +(100 * bandBad / Math.max(1, bandCells)).toFixed(2),
           pointsQuiGlissent: +((pointPass / secs) / (inked / frames) * 1000).toFixed(2),
         };
       }, [10, day]);
       results[name] = r;
       report(`AFK ${name} : allers-retours pondérés ≤ ${LIMITS.total} pour 1000 cases`, r.total <= LIMITS.total, `${r.total} ${JSON.stringify(r.byFamW)}, ${r.fps} i/s pendant la mesure`);
-      for (const f of ['tapis', 'roche']) if (r.byFamW[f] !== undefined) report(`AFK ${name} : ${f} ≤ ${LIMITS[f]}`, r.byFamW[f] <= LIMITS[f], String(r.byFamW[f]));
+      // seuil par famille seulement si elle occupe au moins 50 cases en moyenne (sinon : quelques allers-retours,
+      // rapportés à une poignée de cases, donnent un chiffre énorme et sans valeur ; ils comptent dans le total)
+      for (const f of ['tapis', 'roche', 'herbe']) {
+        if (r.byFamW[f] === undefined) continue;
+        if (r.famCells[f] >= 50) report(`AFK ${name} : ${f} ≤ ${LIMITS[f]}`, r.byFamW[f] <= LIMITS[f], `${r.byFamW[f]} (${r.famCells[f]} cases)`);
+        else console.log(`     ${f} : ${r.byFamW[f]} sur ${r.famCells[f]} cases en moyenne (trop peu pour un seuil, compté dans le total)`);
+      }
       console.log(`     bande lointaine : ${r.bandeLointaine} % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : ${r.pointsQuiGlissent}`);
       await page.waitForTimeout(1500);
     }

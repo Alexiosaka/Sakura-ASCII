@@ -1,6 +1,6 @@
 // Sol : prairie qui ondule au vent, pointes ocre, ombre portée de la couronne, tapis de pétales
-// tombés sous l'arbre. Au premier plan, des touffes distinctes sur un fond d'herbe rase ; plus loin,
-// un semis de brins qui va jusqu'au pied des collines (anneau de 44 m) : les reliefs sont posés dessus.
+// tombés sous l'arbre. Au premier plan, un fond d'herbe rase (les touffes sont de vrais brins, grass.js) ;
+// plus loin, un semis de brins qui va jusqu'au pied des collines (anneau de 44 m) : les reliefs sont posés dessus.
 //
 // Le bruit de l'herbe est ancré dans le monde mais choisi à l'échelle d'une case de caractère :
 // deux octaves voisines sont fondues selon l'empreinte d'une case au sol (comme un mipmap).
@@ -41,29 +41,6 @@ float cellNoise(vec2 q, float fp, float salt) {
   float n1 = vnoise(q / (s0 * 2.0) + (l0 + 1.0) * 17.3 + salt);
   return mix(n0, n1, t);
 }
-// Touffes du premier plan : grille irrégulière de « cell » mètres ; chaque maille porte au plus une
-// touffe dont la présence, la position, la taille (rayon) et la hauteur sont tirées au hasard,
-// ancrées au sol (rien ne change d'une image à l'autre). Renvoie (masque 0–1, hauteur 0–1,
-// plus haute au cœur de la touffe).
-vec2 tufts(vec2 q, float cell, float presence, vec2 radius, vec2 height, float salt) {
-  vec2 g = floor(q / cell);
-  float mask = 0.0, hgt = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 c = g + vec2(float(i), float(j)) + salt;
-      if (hash12(c * 1.37 + 11.1) > presence) continue;
-      vec2 ctr = (c - salt + 0.15 + 0.7 * vec2(hash12(c + 3.7), hash12(c + 8.1))) * cell;
-      float rad = mix(radius.x, radius.y, hash12(c + 5.3));
-      float ang = hash12(c + 2.9) * 3.1416;
-      vec2 d2 = q - ctr;
-      d2 = vec2(cos(ang) * d2.x + sin(ang) * d2.y, -sin(ang) * d2.x + cos(ang) * d2.y);
-      float d = length(d2 * vec2(1.0, 1.4)) / rad; // un peu allongées, orientées au hasard
-      float m = 1.0 - smoothstep(0.5, 1.0, d);
-      if (m > mask) { mask = m; hgt = mix(height.x, height.y, hash12(c + 9.9)) * (1.0 - 0.45 * d); }
-    }
-  }
-  return vec2(mask, hgt);
-}
 void main() {
   vec2 q = vW.xz;
   float r = length(q);
@@ -93,12 +70,9 @@ void main() {
   float blade = cellNoise(q, fp, 0.0);
   float lush = smoothstep(0.2, 0.8, vnoise(q * 0.16 + 21.0));   // zones plus ou moins fournies (≈ 6 m)
 
-  // premier plan
-  // grosses touffes espacées (herbes hautes) et petites touffes plus nombreuses
-  vec2 big = tufts(q, 1.4, mix(0.45, 0.85, lush), vec2(0.3, 0.6), vec2(0.55, 1.0), 0.0);
-  vec2 small = tufts(q, 0.75, mix(0.45, 0.85, lush), vec2(0.17, 0.32), vec2(0.3, 0.8), 57.0);
-  vec2 tf = big.x * big.y >= small.x * small.y ? big : small;
-  float Ituft = (0.45 + 0.45 * tf.y + 0.2 * sway) * tf.x;
+  // premier plan : les touffes sont de vrais brins (grass.js) ; le sol ne garde que l'herbe rase entre eux
+  vec2 tf = vec2(0.0);
+  float Ituft = 0.0;
   // herbe rase entre les touffes : brins courts isolés (bruit plus fin qu'une case : pas de traînées)
   float rase = smoothstep(0.58, 0.64, cellNoise(q, fp * 0.6, 13.0) + 0.08 * lush);
   float Inear = max(Ituft, (0.3 + 0.06 * sway) * rase);
@@ -109,7 +83,7 @@ void main() {
   float cover = smoothstep(thr, thr + 0.05, dens + 0.05 * sway);
   float Ifar = (0.36 + 0.32 * tuft + 0.2 * (blade - 0.5) + 0.32 * sway) * cover;
 
-  float nearW = 1.0 - smoothstep(18.0, 30.0, dc);
+  float nearW = 1.0 - smoothstep(12.0, 22.0, dc); // le semis lointain prend le relais des brins (grass.js) dès 12 m
   float light = (uAmbient + uKey * max(uLightDir.y, 0.0)) / 1.02;
   // la plaine lointaine reçoit la lumière du ciel comme les collines qu'elle porte : au crépuscule,
   // elle ne s'éteint pas avant elles (sinon une bande sombre les détacherait de nouveau)
@@ -171,7 +145,7 @@ void main() {
   asciiExtra(vec2(sin(lean), cos(lean)), leanW * (1.0 - plainW) * (1.0 - carpetW), mix(mix(grassPat, smoothstep(0.3, 0.7, pn), plainW), carpetPat, carpetW), aer * (1.0 - carpetW));
   float Iall = mix(I, mix(Iplain, Ihaze, hazeW), plainW);
   float toneAll = mix(tone, smoothstep(0.55, 0.85, pn), plainW);
-  Iall = mix(Iall, Ip, carpetW);
+  Iall = mix(Iall, Ip, smoothstep(0.15, 0.45, carpetW)); // une case que le tapis emporte prend son intensité : jamais de case de tapis vide
   toneAll = mix(toneAll, smoothstep(0.6, 0.9, pn5) * 0.5, carpetW);
   float g = 1.0 - carpetW;
   asciiOutX(Iall, toneAll, vec4(0.0, 0.0, g * (1.0 - plainW), 0.0), vec4(0.0, carpetW, g * plainW * (1.0 - hazeW), g * plainW * hazeW), fade, 0.0);

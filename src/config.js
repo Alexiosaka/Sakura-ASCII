@@ -25,7 +25,7 @@ window.SAKURA_CONFIG = {
   RAMP_WOOD: [[" "], ["."], ["'"], [":"], ["!"], ["i"], ["|", "l"], ["[", "]"], ["#"]],       // écorce : fibres verticales, sans lettres
   RAMP_GRASS: [[" "], [","], ["'"], ["\""], ["!"], ["i"], ["|"], ["l"]],                      // herbe proche : brins qui s'allongent (pas de point : pas de pointillés)
   RAMP_PLAIN: [[" "], [".", ","], ["'", "`"], [":", ";"]],                                                   // plaine lointaine : semis léger, deux variantes par palier
-  RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : matière minérale (variantes = grain de la roche)
+  RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : replats et crêtes plates (les pentes sont en traits : RIDGE_GLYPHS)
   RAMP_HAZE: [[" "], ["."], [".", ","], ["'", ","]],   // brume au pied des reliefs : semis très léger (le voile lui-même est en lumière, sans glyphes)
   RAMP: [[" "], ["."], ["'"], [":"], ["+"], ["*"], ["%"], ["#"], ["@"]], // lumières du ciel (lune, étoiles) : symboles seuls, sans lettres
   RAMP_CLOUD: [[" "], [".", "`", ","], ["-", "'", "~"], ["~", "="]], // nuages fins : semis léger, glyphes à hauteurs variées (pas de rangées)
@@ -53,9 +53,10 @@ window.SAKURA_CONFIG = {
   COLORS: {
     background: "#141518",          // fond de nuit (presque noir)
     backgroundDay: "#151922",       // fond de jour : à peine plus bleuté, il reste sombre
-    wood: "#8d929b",                // bois : gris acier
-    woodBark: "#5c6069",            // bandes de l'écorce (lenticelles)
-    woodLight: "#c3c7cf",           // bois en pleine lumière
+    // bois : brun-gris (variante gris acier foncé : wood "#5f6672", woodBark "#40454e", woodLight "#8d95a3")
+    wood: "#6e6761",                // bois
+    woodBark: "#4a4541",            // bandes de l'écorce (lenticelles)
+    woodLight: "#9c9288",           // bois en pleine lumière (reste sous le rose des fleurs)
     blossom: "#f4a3c0",             // fleurs ouvertes : le rose d'accent
     blossomDeep: "#d65f8c",         // bourgeons et cœurs de grappes
     blossomLight: "#ffc2d9",        // fleurs en pleine lumière
@@ -68,7 +69,7 @@ window.SAKURA_CONFIG = {
     star: "#c3c8d4",                // étoiles et lucioles
     moon: "#e4e1d0",                // lune
     // soleil et couchant (couleurs sourdes : le rose des fleurs reste l'accent)
-    sunDay: "#fff0d6",              // lueur du soleil le jour : un voile blanc chaud, jamais un disque
+    sunDay: "#ffe6c0",              // lueur du soleil le jour : un voile blanc chaud, jamais un disque
     sunCore: "#ffd29a",             // cœur du soleil bas (surexposé, sans contour)
     sunsetLow: "#e07a4f",           // couchant : orange cuivré à l'horizon…
     sunsetMid: "#c0607f",           //   … rose ancien un peu plus haut…

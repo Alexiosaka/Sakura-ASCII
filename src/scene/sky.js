@@ -177,10 +177,12 @@ vec4 skyColor(vec3 dir) {
   float above = smoothstep(-0.05, 0.02, el);
   // soleil du jour : un voile très large (≈ 90°) qui éclaircit tout le ciel côté soleil, plus un lobe moyen
   // (≈ 13°) ; aucun bord, aucun disque
-  float wide = pow(0.5 + 0.5 * cosA, 2.5);
-  float mid = exp(-ang * ang / 0.05);
-  col += uSunVeil * (0.6 * wide + 0.4 * mid) * (0.8 + 0.2 * exp(-max(el, 0.0) / 0.2)) * above;
-  float glare = uGlare.x * (0.35 * wide + 0.65 * mid);
+  // le voile se concentre du côté du soleil : on devine d'où vient la lumière, même hors champ
+  float wide = pow(0.5 + 0.5 * cosA, 4.0);
+  float mid = exp(-ang * ang / 0.28);              // ≈ 30°
+  float near = exp(-ang * ang / 0.05);             // ≈ 13° : légère surexposition autour du soleil
+  col += uSunVeil * (0.4 * wide + 0.5 * mid + 0.35 * near) * (0.8 + 0.2 * exp(-max(el, 0.0) / 0.2)) * above;
+  float glare = uGlare.x * (0.3 * wide + 0.45 * mid + 0.5 * near);
 
   // couchant : dégradé selon la hauteur, chaud et intense côté soleil, violet et sombre à l'opposé
   vec2 sh = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
@@ -236,7 +238,7 @@ void main() {
   // pas étiré comme la strie) : un semis, pas un aplat ; il glisse avec le ciel quand la caméra tourne
   float az = atan(dir.z, dir.x);
   vec2 ae = vec2(az / (uCellWorld * 0.55), asin(clamp(dir.y, -1.0, 1.0)) / uCellWorld);
-  float grain = vnoise(ae / 1.5 + 3.7);
+  float grain = vnoise(ae / 2.2 + 3.7);
   float lit = c.y * uDusk;
   // présence : seulement là où le grain dépasse un seuil qui baisse quand la strie s'épaissit
   float thr = 1.0 - 0.5 * d;
@@ -244,19 +246,19 @@ void main() {
   if (cov < 0.01) discard;
   float I = (0.24 + 0.36 * d) * mix(0.9, 1.2, lit);
   // variante tirée d'un second grain (hauteurs différentes : point, apostrophe, tiret, tilde), pour qu'aucune rangée ne s'aligne
-  float pat = vnoise(ae / 1.1 + 11.3);
+  float pat = vnoise(ae / 3.0 + 11.3); // ≈ 3 cases : plus fin, il « crépiterait » en rotation
   asciiExtra(vec2(1.0, 0.0), 0.0, pat, 0.0);
   asciiOutX3(I, lit, vec4(0.0), vec4(0.0), vec4(1.0, 0.0, 0.0, 0.0), cov, 0.0);
 }`;
 
 // Course du soleil, pensée pour la vue de départ (caméra à l'azimut 20°, regard vers −110° dans le plan xz) :
-// lever derrière la caméra à droite, passage à gauche de la vue (culmination ≈ 50°, ≈ 80° à gauche de l'axe),
+// lever derrière la caméra à droite, passage à gauche de la vue (culmination ≈ 38°, ≈ 80° à gauche de l'axe),
 // coucher dans le champ, ≈ 22° à gauche de l'axe (à l'opposé de la lune, qui se lève à droite).
 const SUN = {
   riseAz: 30 * DEG,       // azimut du lever (atan2(z, x), radians)
   setAz: -132 * DEG,      // azimut du coucher
-  culm: 0.55,             // fraction de la course à la culmination (l'azimut y vaut ≈ 170°)
-  elMax: 50 * DEG,        // hauteur à la culmination
+  culm: 0.5,              // fraction de la course à la culmination (l'azimut y vaut ≈ 180°)
+  elMax: 38 * DEG,        // hauteur à la culmination (assez bas pour que la lueur atteigne le ciel visible)
   rise: 0.025,            // jour du lever (0–1)
   set: 0.515,             // jour du coucher (hauteur 0)
   minLightEl: 6 * DEG,    // l'ombrage de la scène ne descend pas sous cette hauteur
@@ -266,7 +268,7 @@ function sunCourse(day, out) {
   // azimut : du lever au coucher en passant par la gauche de la vue de départ (sens des azimuts croissants)
   const span = ((SUN.setAz - SUN.riseAz) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
   const sc = Math.min(1.15, Math.max(-0.15, s));
-  const f = 1 - Math.pow(1 - Math.min(1, Math.max(0, sc)), 1.6) + (sc > 1 ? (sc - 1) * 0.3 : 0) + (sc < 0 ? sc * 0.3 : 0);
+  const f = 1 - Math.pow(1 - Math.min(1, Math.max(0, sc)), 2.2) + (sc > 1 ? (sc - 1) * 0.3 : 0) + (sc < 0 ? sc * 0.3 : 0);
   const az = SUN.riseAz + span * f;
   // hauteur : le soleil s'attarde près de l'horizon (sin^1,4), puis passe dessous
   let el;
@@ -443,7 +445,7 @@ export function createSky(U, cfg) {
     // ciel : voile du soleil le jour (s'éteint quand il est bas), couchant et soleil bas
     const sunUp = smooth(-0.06, 0.02, sunEl);
     const high = smooth(0.08, 0.35, sunEl);  // le voile du jour s'efface quand le couchant prend le relais
-    skyU.uSunVeil.value.copy(sunVeil).multiplyScalar(0.3 * S.sun * w.day * high + 0.06 * S.sun * glowAmt * sunUp);
+    skyU.uSunVeil.value.copy(sunVeil).multiplyScalar(0.36 * S.sun * w.day * high + 0.06 * S.sun * glowAmt * sunUp);
     const low = 1 - smooth(0.12, 0.3, sunEl); // le cœur du soleil n'existe que bas sur l'horizon
     const dk = glowAmt * S.sunset;
     skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.55 * dk * low * smooth(-0.07, -0.005, sunEl));

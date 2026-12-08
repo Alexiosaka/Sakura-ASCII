@@ -132,6 +132,7 @@ uniform vec4 uOccC;
 uniform float uFamGlyph[${CATS * 4}]; // traits par famille [horizontal, \\, |, /] (indice d'atlas, -1 = rampe)
 uniform float uLineCov[${CATS}];      // un trait remplace la rampe sous cette couverture de la famille
 uniform float uLineMin;               // force minimale d'un trait
+uniform float uLineMinK[${CATS}];     // par famille (multiplicateur) : un brin d'herbe qui ne couvre qu'une partie de sa case reste un trait
 uniform float uContour[${CONTOUR_GLYPHS}];
 uniform float uAerial;                // force de la perspective aérienne
 uniform float uHazeI;                 // intensité vers laquelle tend le lointain
@@ -167,7 +168,8 @@ void main() {
   int pc = int(prev.y + 0.5);
   if (hasPrev) {
     float ps = pc < 4 ? sA[pc] : (pc < 8 ? sB[pc - 4] : sC[pc - 8]);
-    if (ps > 0.0 && ps >= best * 0.8) cat = pc;
+    // une case de fleurs le reste tant qu'il y reste un peu de fleur (bord de la couronne qui se balance au vent)
+    if (ps > 0.0 && (ps >= best * 0.7 || (pc == 0 && c.x > 0.1))) cat = pc;
   }
   // la case précédente était dessinée par la même famille (rampe, trait ou contour : pas un pétale)
   bool prevSame = hasPrev && pc == cat && (prev.w < 0.0 || prev.w >= 99.0);
@@ -223,7 +225,8 @@ void main() {
 
   // trait orienté (bois fin, brins d'herbe penchés, crêtes et hachures) : direction donnée par la scène
   float strength = length(e.xy) / max(famW, 1e-3);
-  if (lvl > 0 && strength > uLineMin - (wasLine ? 0.15 : 0.0) && famW < uLineCov[cat] + (wasLine ? 0.12 : 0.0)) {
+  float lineMin = uLineMin * uLineMinK[cat];
+  if (lvl > 0 && strength > lineMin - (wasLine ? 0.15 * uLineMinK[cat] : 0.0) && famW < uLineCov[cat] + (wasLine ? 0.2 : 0.0)) {
     float t = 2.0 * atan(e.y, e.x) / 3.14159265; // -2..2 ; 0 = horizontal, 1 = montante, ±2 = horizontal
     float b = mod(floor(t + 0.5), 4.0);          // 0 horizontal, 1 montante, 2 verticale, 3 descendante
     float pb = prev2.y;

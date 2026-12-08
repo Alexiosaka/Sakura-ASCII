@@ -14,6 +14,7 @@ import { PointerWind } from './scene/pointer.js';
 import { Petals } from './scene/petals.js';
 import { createSky } from './scene/sky.js';
 import { createLandscape } from './scene/landscape.js';
+import { createGrass } from './scene/grass.js';
 
 window.__SAKURA_BOOTED = true;
 const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -48,6 +49,8 @@ const ascii = new AsciiRenderer(renderer, {
   // (bois : rameaux fins et bords du tronc ; herbe et roche : partout où la scène en demande)
   familyGlyphs: [null, cfg.WOOD_GLYPHS, cfg.GRASS_GLYPHS, null, cfg.RIDGE_GLYPHS, null, null, null],
   lineCov: [0, 0.72, 1.01, 0, 1.01, 0, 0, 0],
+  // seuil du trait par famille : un brin d'herbe (fin) devient un trait dès qu'il occupe une petite part de sa case
+  lineMinK: [1, 1, 0.45, 1, 1, 1, 1, 1],
   contourGlyphs: cfg.CROWN_CONTOUR,
   orientedGlyphs: cfg.PETAL_GLYPHS,
   groundGlyphs: cfg.PETAL_GROUND_GLYPHS,
@@ -68,7 +71,7 @@ const ascii = new AsciiRenderer(renderer, {
   tintAmount: [0.15, 0.85, 0.85, 0, 1, 0.15, 0.9, 1, 0.5],
   gain: [1, decorGain(0.95), decorGain(1.0), 1, decorGain(0.9), 0.86, decorGain(0.9), decorGain(0.9), decorGain(0.8)],
   dim: [0.5, decorDim(0.5), decorDim(0.5), 0.55, decorDim(0.6), 0.72, decorDim(0.55), decorDim(0.6), decorDim(0.6)],
-  lightAmount: [0.35, 0.45, 0, 0, 0, 0.3, 0, 0, 0.3],
+  lightAmount: [0.35, 0.3, 0, 0, 0, 0.3, 0, 0, 0.3],
   catExposure: [1, 1.3 * DB, 1.1 * DB, 1, 1, 1, 1, 1, 1],
   glowWeight: [1, 0.22, 0.12, 1, 0, 0.45, 0, 0, 0.3],
   hystK: [1, 1, 1, 1, 1, 2, 1, 1, 1.5], // tapis de pétales : deux paliers proches, marge doublée
@@ -107,6 +110,8 @@ setCamera(20, START_POLAR, cfg.CAMERA.distance);
 const U = createSharedUniforms(cfg);
 const ground = createGround(U, { decor: DB });
 scene.add(ground.mesh);
+const grass = createGrass(U, ground.uniforms);
+scene.add(grass.mesh);
 const sky = createSky(U, cfg);
 scene.add(sky.group);
 ascii.setSky(sky.skyGlsl, sky.skyUniforms);

@@ -96,14 +96,11 @@ void main() {
   float Ibody = (0.12 + 0.05 * vBase + 0.34 * lit + 0.1 * sky * uSkyLight + 0.06 * slab) * uLandI * mix(1.0, uSkyLight, 0.5);
   float Iridge = vBase * 1.2 * uLandI * uSkyLight * (0.75 + 0.35 * lit) * ridge;
 
-  // hachures : sur les faces raides à l'ombre, des traits le long de la pente, espacés d'environ
-  // trois cases (bandes ancrées sur l'anneau : elles glissent avec le relief, sans fourmiller)
-  float steep = smoothstep(0.35, 0.75, 1.0 - n.y);
-  float shade = 1.0 - smoothstep(0.05, 0.45, lit);
-  float spacing = vCrest.y * uCellWorld * 3.2;            // ≈ 3 cases à la distance du plan
-  float stripe = 1.0 - smoothstep(0.18, 0.32, abs(fract(vS / spacing) - 0.5) * 2.0 - 0.35);
-  float hatch = steep * shade * stripe * (1.0 - ridge);
-  float I = max(Iridge, Ibody + 0.12 * hatch * uLandI * uSkyLight);
+  // hachures de pente partout : chaque case du corps est un trait le long de la ligne de plus grande pente
+  // (/ sur un flanc, \\ sur l'autre, | dans les pentes raides) ; la lumière en règle l'éclat, et l'ombre
+  // profonde reste vide. Aucun motif plus fin que le relief : rien ne bascule d'une image à l'autre en rotation.
+  float steepK = smoothstep(0.04, 0.2, 1.0 - n.y);  // sur le plat, pas de trait (il serait horizontal : des rangées)
+  float I = max(Iridge, Ibody);
 
   // perspective aérienne : les plans lointains plus pâles, plus bleus, moins contrastés ; le pied s'y fond
   float foot = 1.0 - smoothstep(0.2, 1.2 + 1.5 * vLayer, vW.y);
@@ -114,8 +111,8 @@ void main() {
   // trait : crête qui penche (/ \\), sinon hachure le long de la pente
   float slope = smoothstep(0.22, 0.42, abs(vDir.y) / max(length(vDir), 1e-4));
   float crestLine = ridge * slope;
-  vec2 dir = crestLine > 0.5 * smoothstep(0.3, 0.6, hatch) ? vDir : vFall;
-  float line = max(crestLine, smoothstep(0.3, 0.6, hatch)) * (1.0 - foot);
+  vec2 dir = crestLine > 0.5 ? vDir : vFall;
+  float line = max(crestLine, steepK * (1.0 - ridge)) * (1.0 - foot * 0.6);
   asciiExtra(dir, line, pat, aer);
   // ton : plan (proche → lointain), un peu plus froid à l'ombre
   asciiOutX(I, clamp(vLayer + 0.25 * (1.0 - lit), 0.0, 1.0), vec4(0.0), vec4(1.0, 0.0, 0.0, 0.0), 1.0, 0.0);

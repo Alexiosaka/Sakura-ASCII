@@ -102,6 +102,7 @@ export class AsciiRenderer {
     O.occluders = fill(O.occluders, CATS, 1);
     O.lineCov = fill(O.lineCov, CATS, 0);
     O.hystK = fill(O.hystK, CATS, 1);
+    O.lineMinK = fill(O.lineMinK, CATS, 1);
     this.cols = 1; this.rows = 1; this.dpr = 0;
     this.atlas = null;
     this.reset = true;
@@ -156,6 +157,7 @@ export class AsciiRenderer {
       uFamGlyph: { value: new Array(CATS * 4).fill(-1) },
       uLineCov: { value: O.lineCov.slice() },
       uLineMin: { value: O.lineMin },
+      uLineMinK: { value: O.lineMinK.slice() },
       uContour: { value: new Array(CONTOUR_GLYPHS).fill(-1) },
       uAerial: { value: O.aerial },
       uHazeI: { value: O.hazeI },

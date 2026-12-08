@@ -51,10 +51,37 @@ E logo en icône d'onglet. Ces notes sont mises à jour à chaque commit d'étap
   `sunCore`, `sunsetLow/Mid/High`, `sunsetCloud`, `cloud`, `backlight`, `shadowDusk` ; `RAMP` sans lettres ;
   `RAMP_HAZE` sans tirets. `loadConfig` accepte les booléens.
 
+### Fait (commit « phase 2, étape 2 »)
+- **Coupure** : le PC s'est éteint (batterie). Sur batterie (économiseur), Edge est bridé à 30 i/s : toute mesure
+  de perf est fausse hors secteur (le prototype aussi tombait à 33 ms). Sur secteur : 60 i/s partout.
+- **Reliefs** : tout le corps en traits le long de la ligne de plus grande pente (`/` `\` `|`), éclat réglé par la
+  lumière, rien sur le plat. Les hachures en bandes (période 2,5 puis 4,5 colonnes) fourmillaient en rotation
+  (roche 317 à 884) : un bord de bande tombe en plein milieu de case et bascule trait/non-trait. Abandonnées.
+- **Herbe** (`grass.js`, branchée) : touffes serrées de brins (largeur projetée ≥ 1 sous-échantillon), effacées
+  entre 11 et 16,5 m **de la caméra** (au-delà, un brin d'une case hésite entre trait et herbe rase) ; plus rases
+  sous la couronne (`uCrown`) ; seuil de trait de la famille herbe × 0,45 (`lineMinK`). Le sol : touffes au sol
+  supprimées, semis lointain dès 12 m (`nearW` 12 → 22). À revoir : rangées de `'` du semis entre 12 et 22 m.
+- **Soleil du jour** : culmination 38°, balayage d'azimut plus rapide vers la gauche de la vue de départ
+  (`f = 1 − (1−s)^2,2`), voile concentré côté soleil (lobes ≈ 90°, 30°, 13°), `sunDay` `#ffe6c0`.
+  Mesure (haut du ciel, tiers gauche / droit, vue de départ) : 0,15 → 27/26 ; 0,20 → 32/27 ; 0,25 → 39/29 ;
+  0,35 → 63/37. Perceptible de 0,2 au couchant ; le matin le soleil est derrière la caméra.
+- **Tronc** : brun-gris par défaut à titre provisoire (`#6e6761 / #4a4541 / #9c9288`, `lightAmount` bois 0,3) ;
+  gris acier foncé en commentaire dans le bloc de réglages ; `tools/trunk-variants.mjs` + `tools/trunk-sheet.py`.
+- **Fleurs** : transmission en contre-jour (`blossoms.js`, `trans`).
+- **Nuages** : grain de présence à ~2,2 cases et variantes à ~3 cases (azimut/hauteur) : ils ne crépitent plus.
+- **Tapis** : intensité du tapis dès qu'il pèse dans la case (plus de case de tapis vide).
+- **Stabilité à caméra fixe** : choix de famille plus collant (70 % au lieu de 80 %, et une case de fleurs le reste
+  tant qu'elle garde 10 % de fleur) ; hystérésis de couverture des traits 0,12 → 0,2. Résultat : 0 case qui
+  clignote, jour/couchant/nuit, sur deux passages.
+- **Mesure AFK** : seuil par famille seulement si la famille occupe ≥ 50 cases en moyenne (comme `finesse-shots`) ;
+  le nombre de cases est affiché. Une mesure « compensée du mouvement » (calage par blocs) a été essayée et retirée :
+  sur les aplats réguliers elle se trompe de décalage et gonfle même le prototype (10,8 contre 3,0).
+- `tests/verify.mjs --html f` : teste une copie (on peut reconstruire pendant une mesure).
+
 ### Reste à faire (ordre du plan)
-Réglage des reliefs (rangées), brins d'herbe (`grass.js`), tronc (deux variantes), soleil du jour plus lisible
-(mesure côté soleil / côté opposé), couchant (rayons visibles, contre-jour sur la couronne, transmission des fleurs),
-réglage de toutes les vues, captures avant/après, notes finales.
+Couchant (rayons visibles, contre-jour sur la couronne à vérifier en gros plan), semis lointain en rangées,
+réglage de toutes les vues de `compare.mjs`, captures avant/après + vues dédiées + onglet, planche du tronc,
+nuages en caractères contre pixels, notes finales.
 
 ## Session 4 (7 décembre 2026) : refonte du rendu ASCII, avancement au point d'arrêt
 
