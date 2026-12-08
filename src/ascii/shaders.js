@@ -367,7 +367,9 @@ void main() {
   // éclat bref (éclosion au clic) : un halo rose qui s'ajoute puis s'éteint
   s += mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;
   float solid = st2.w;
-  oColor = vec4(s, solid);
+  // alpha (flouté avec le halo) : solides PROCHES seulement ; le lointain brumeux compte comme du fond pour le
+  // liseré de contre-jour (la couronne s'allume aussi devant des montagnes)
+  oColor = vec4(s, solid * (1.0 - 0.85 * aux.w));
   oAir = vec4(solid, solid * aux.w, (cat == 8 && st.x > 0.5) ? 1.0 : 0.0, 0.0);
 }`;
 
@@ -442,8 +444,9 @@ void main() {
 }
 
 // Rayons crépusculaires : à la résolution des cases, on marche de chaque case vers la position du soleil
-// à l'écran en accumulant le ciel visible (1 − masque solide), avec décroissance. Derrière un relief,
-// l'accumulation baisse : des ombres en rayons partent des sommets, des faisceaux passent par les cols.
+// à l'écran en accumulant la lumière du ciel visible autour du soleil (ciel non masqué × proximité du soleil).
+// Un relief entre la case et le soleil coupe l'apport : des ombres en rayons partent des sommets, des
+// faisceaux passent par les cols. Résultat lisse (textures bilinéaires) : rien ne fourmille.
 export const RAYS_FRAG = /* glsl */ `
 uniform sampler2D tAir;
 uniform vec2 uSunUV;      // position du soleil à l'écran (peut être hors cadre)
@@ -454,18 +457,18 @@ void main() {
   vec2 uv = gl_FragCoord.xy / vec2(uGrid);
   vec2 delta = (uSunUV - uv);
   float dist = length(delta * vec2(uAspect, 1.0));
-  // pas limité : au-delà de ~0,8 écran, on n'accumule que le voisinage proche du soleil
   vec2 stepUV = delta / 32.0;
   vec2 p = uv;
-  float acc = 0.0, wsum = 0.0, w = 1.0;
+  float acc = 0.0, w = 1.0;
   for (int i = 0; i < 32; i++) {
     p += stepUV;
     float vis = (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) ? 1.0 : 1.0 - clamp(texture(tAir, p).r * 1.2, 0.0, 1.0);
-    acc += vis * w;
-    wsum += w;
-    w *= 0.955;
+    // source : le ciel tout près du soleil (c'est lui que les reliefs découpent)
+    float ds = length((uSunUV - p) * vec2(uAspect, 1.0));
+    acc += vis * exp(-ds * 12.0) * w;
+    w *= 0.985;
   }
-  oColor = vec4(acc / wsum, dist, 0.0, 1.0);
+  oColor = vec4(acc / 32.0 * 9.0, dist, 0.0, 1.0);
 }`;
 
 // Table des rampes : texture (MAX_VARIANTS × CATS·MAX_LEVELS) ; R = indice du glyphe dans l'atlas,
@@ -515,6 +518,7 @@ uniform vec3 uVeilColor;   // voile de brume à l'horizon (couleur × force)
 uniform vec2 uVeil;        // élévation du centre de la bande (rad), demi-épaisseur (rad)
 uniform float uHazeSky;    // 0–1 : la brume prend la couleur du ciel à ce pixel
 uniform vec3 uRayColor;    // rayons crépusculaires (couleur × force)
+uniform vec3 uRayDir;      // direction du soleil (monde) : l'éventail des rayons est fixé autour d'elle
 uniform vec2 uSunUV;
 uniform vec3 uGlare;       // éblouissement près du soleil (couleur × force)
 uniform vec3 uBacklight;   // liseré de contre-jour (couleur × force)
@@ -549,8 +553,17 @@ void main() {
   // rayons crépusculaires : le ciel et l'air lointain s'éclairent en faisceaux
   if (dot(uRayColor, uRayColor) > 0.0) {
     vec4 r = texture(tRays, uv);
-    float fall = exp(-r.g * 2.2);
-    col += uRayColor * pow(r.r, 2.0) * fall * clamp(skyVis + air.g * 0.8, 0.0, 1.0);
+    float fall = exp(-r.g * 1.6);
+    // éventail : faisceaux clairs et sombres en alternance autour du soleil (angle autour de son axe, fixé dans
+    // le monde : ils ne bougent pas quand la caméra tourne) ; rien tout près du cœur du soleil
+    vec3 ra = normalize(cross(uRayDir, vec3(0.0, 1.0, 0.0)));
+    vec3 rb = cross(ra, uRayDir);
+    float th = atan(dot(dir, rb), dot(dir, ra));
+    float s = sin(th * 5.0 + 1.3) * 0.55 + sin(th * 11.0 + 4.1) * 0.3 + sin(th * 19.0 + 2.2) * 0.15;
+    float beams = 0.35 + 0.65 * smoothstep(-0.6, 0.9, s);
+    float away = smoothstep(0.03, 0.14, acos(clamp(dot(dir, uRayDir), -1.0, 1.0)));
+    // dans le ciel et un peu dans la brume lointaine, jamais devant le relief lui-même
+    col += uRayColor * pow(r.r, 1.6) * fall * beams * away * clamp(skyVis + air.g * 0.25, 0.0, 1.0);
   }
   col += glow.rgb * uGlow;
   hazeNow = mix(uHaze, sky.rgb * 1.6, uHazeSky * 0.6);
@@ -576,7 +589,7 @@ void main() {
         } else {
           // liseré de contre-jour : une case solide au bord du ciel (masque flouté < 1) près du soleil
           float edge = clamp((1.0 - glow.a) * 1.6, 0.0, 1.0) * st2.w;
-          float wrap = clamp(edge * glare * 1.5, 0.0, 1.0);
+          float wrap = clamp(edge * glare * 2.3, 0.0, 1.0);
           gc = mix(gc, uBacklight * (0.55 + 0.6 * lum(gc)) + gc * 0.35, wrap * step(0.001, dot(uBacklight, uBacklight)));
         }
         col += a * gc * (1.0 + aux.z * uFlashGain);

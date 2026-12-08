@@ -23,7 +23,7 @@ window.SAKURA_CONFIG = {
   // de chaque glyphe dans la police trouvée (premier palier vide [" "] conseillé).
   RAMP_BLOSSOM: [[" "], ["."], [","], [":"], [";"], ["*"], ["o"], ["%"], ["&"], ["@"]], // fleurs : formes rondes, une seule lettre (o)
   RAMP_WOOD: [[" "], ["."], ["'"], [":"], ["!"], ["i"], ["|", "l"], ["[", "]"], ["#"]],       // écorce : fibres verticales, sans lettres
-  RAMP_GRASS: [[" "], [","], ["'"], ["\""], ["!"], ["i"], ["|"], ["l"]],                      // herbe proche : brins qui s'allongent (pas de point : pas de pointillés)
+  RAMP_GRASS: [[" "], [",", "."], ["'", "`"], ["\""], ["!"], ["i"], ["|"], ["l"]],          // herbe : brins qui s'allongent ; variantes de même encre à hauteurs différentes (pas de rangées)
   RAMP_PLAIN: [[" "], [".", ","], ["'", "`"], [":", ";"]],                                                   // plaine lointaine : semis léger, deux variantes par palier
   RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : replats et crêtes plates (les pentes sont en traits : RIDGE_GLYPHS)
   RAMP_HAZE: [[" "], ["."], [".", ","], ["'", ","]],   // brume au pied des reliefs : semis très léger (le voile lui-même est en lumière, sans glyphes)

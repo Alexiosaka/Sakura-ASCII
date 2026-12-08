@@ -79,7 +79,7 @@ void main() {
 
   // lointain
   float dens = 0.4 * tuft + 0.6 * blade;
-  float thr = mix(0.36, 0.6, smoothstep(14.0, 60.0, dc));
+  float thr = mix(0.5, 0.64, smoothstep(14.0, 60.0, dc)); // semis clairsemé : jamais un aplat (qui se lirait en rangées)
   float cover = smoothstep(thr, thr + 0.05, dens + 0.05 * sway);
   float Ifar = (0.36 + 0.32 * tuft + 0.2 * (blade - 0.5) + 0.32 * sway) * cover;
 
@@ -113,7 +113,7 @@ void main() {
   float side = dot(vec3(uBreezeDir.x, 0.0, uBreezeDir.y), camRight);
   float lean = clamp(sway * 1.3 * side + e * 0.6 * dot(gd, camRight), -1.2, 1.2);
   float leanW = smoothstep(0.35, 0.55, abs(lean)) * smoothstep(0.3, 0.6, tf.x) * nearW;
-  float grassPat = smoothstep(0.3, 0.7, cellNoise(q, fp * 1.5, 77.0));
+  float grassPat = smoothstep(0.3, 0.7, cellNoise(q, fp * 3.0, 77.0)); // variantes à ~3 cases : stables en rotation
 
   // plaine lointaine : une matière à part, semis doux et chaud. Son motif est étiré le long du rayon
   // issu de l'arbre (ancré dans le monde, pas lié à la caméra) : vu de la vue de départ, il compense

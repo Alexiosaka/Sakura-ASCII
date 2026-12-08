@@ -448,7 +448,7 @@ export function createSky(U, cfg) {
     skyU.uSunVeil.value.copy(sunVeil).multiplyScalar(0.36 * S.sun * w.day * high + 0.06 * S.sun * glowAmt * sunUp);
     const low = 1 - smooth(0.12, 0.3, sunEl); // le cœur du soleil n'existe que bas sur l'horizon
     const dk = glowAmt * S.sunset;
-    skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.55 * dk * low * smooth(-0.07, -0.005, sunEl));
+    skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.36 * dk * low * smooth(-0.07, -0.005, sunEl));
     // le dégradé se renforce quand le soleil descend, et survit un peu au coucher (rémanence)
     const grad = dk * (0.55 + 0.45 * (1 - smooth(0.0, 0.25, sunEl)));
     skyU.uSkyLow.value.copy(skyLow).multiplyScalar(0.42 * grad);
@@ -468,9 +468,11 @@ export function createSky(U, cfg) {
 
     // lumière du soleil bas sur les glyphes : rayons, éblouissement, contre-jour doré, pétales qui s'allument
     const lowSun = dk * low * sunUp;
-    out.rays.copy(backlight).multiplyScalar(0.16 * S.rays * lowSun);
+    // rayons crépusculaires : surtout quand le soleil passe derrière les crêtes, et un peu après le coucher
+    const behind = 0.35 + 0.65 * smooth(0.06, -0.01, sunEl);
+    out.rays.copy(backlight).multiplyScalar(0.075 * S.rays * dk * behind * smooth(-0.09, -0.02, sunEl));
     out.glare.copy(sunVeil).multiplyScalar(0.06 * S.sun * w.day * high).addScaledVector(sunCore, 0.1 * lowSun);
-    out.backlight.copy(backlight).multiplyScalar(0.95 * lowSun);
+    out.backlight.copy(backlight).multiplyScalar(1.15 * lowSun);
     out.petalSpark = 0.9 * lowSun;
     out.petalGlow = 1.2 * lowSun;
     // voile de brume : couleur de la brume le jour, du ciel au couchant

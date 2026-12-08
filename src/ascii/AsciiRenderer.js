@@ -178,7 +178,7 @@ export class AsciiRenderer {
       uBg: { value: new THREE.Vector3() }, uGlow: { value: O.glow }, uFlashGain: { value: O.flashGain },
       uHzColor: { value: new THREE.Vector3() }, uHzDir: { value: new THREE.Vector3(1, 0, 0) },
       uVeilColor: { value: new THREE.Vector3() }, uVeil: { value: new THREE.Vector2(0.01, 0.02) }, uHazeSky: { value: 0 },
-      uRayColor: { value: new THREE.Vector3() }, uSunUV: { value: new THREE.Vector2() },
+      uRayColor: { value: new THREE.Vector3() }, uRayDir: { value: new THREE.Vector3(0, 1, 0) }, uSunUV: { value: new THREE.Vector2() },
       uGlare: { value: new THREE.Vector3() }, uBacklight: { value: new THREE.Vector3() }, uPetalSpark: { value: 0 },
       ...view, ...palette, ...glyphU,
     });
@@ -240,6 +240,7 @@ export class AsciiRenderer {
   /** Rayons crépusculaires : direction du soleil (monde) et couleur × force (zéro : passe sautée). */
   setRays(sunDir, color) {
     this.sunDir.copy(sunDir);
+    this.composite.uniforms.uRayDir.value.copy(sunDir).normalize();
     this.rayColor.copy(color);
   }
 

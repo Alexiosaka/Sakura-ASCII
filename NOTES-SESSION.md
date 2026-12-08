@@ -78,8 +78,20 @@ E logo en icône d'onglet. Ces notes sont mises à jour à chaque commit d'étap
   sur les aplats réguliers elle se trompe de décalage et gonfle même le prototype (10,8 contre 3,0).
 - `tests/verify.mjs --html f` : teste une copie (on peut reconstruire pendant une mesure).
 
+### Fait (commit « phase 2, étape 3 » : couchant)
+- **Soleil bas** : cœur ramené à 0,36 (il saturait en grande tache blanche) : une lueur dorée qui déborde des crêtes.
+- **Rayons** (`RAYS_FRAG`, passe finale) : le découpage par les reliefs seul ne donne rien devant une colline lisse ;
+  ajout d'un éventail fixé autour de la direction du soleil (angle autour de son axe, monde : stable en rotation),
+  doux (0,35 → 1), loin du cœur, dans le ciel et un peu dans la brume, jamais devant le relief ; force surtout quand
+  le soleil passe derrière les crêtes et juste après (`behind`, ≈ 0,075 × `backlight`). Un premier réglage, trop
+  fort, faisait un éclat de dessin animé.
+- **Contre-jour** : alpha du halo flouté = solides proches seulement (`solid × (1 − 0,85 aérien)`) : la couronne
+  s'ourle d'or aussi devant les montagnes brumeuses ; liseré × 2,3, `backlight` × 1,15.
+- **Semis lointain** : seuil de présence relevé (0,5 → 0,64) et variantes `, .` / `' `` ` à ~3 cases
+  (`RAMP_GRASS`) : plus d'aplat de `'` en rangées entre 12 et 22 m.
+
 ### Reste à faire (ordre du plan)
-Couchant (rayons visibles, contre-jour sur la couronne à vérifier en gros plan), semis lointain en rangées,
+Semis et tapis à vérifier dans toutes les vues,
 réglage de toutes les vues de `compare.mjs`, captures avant/après + vues dédiées + onglet, planche du tronc,
 nuages en caractères contre pixels, notes finales.
 
