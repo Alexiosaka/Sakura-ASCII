@@ -49,6 +49,13 @@ function merge(def, usr, path, msgs) {
     }
     return usr;
   }
+  if (typeof def === 'boolean') {
+    if (typeof usr !== 'boolean') {
+      msgs.push(`${path} invalide`);
+      return def;
+    }
+    return usr;
+  }
   if (typeof def === 'string') {
     if (typeof usr !== 'string' || (HEX.test(def) && !HEX.test(usr))) {
       msgs.push(`${path} invalide`);

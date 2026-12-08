@@ -3,6 +3,8 @@
 //
 //   node tests/verify.mjs smoke            chargement en file:// : console, réseau, pousse, captures
 //   node tests/verify.mjs seeds [n]        vignettes de n graines tirées au hasard (défaut 12)
+//   node tests/verify.mjs stability-afk [jour,couchant,nuit]  stabilité en rotation AFK
+//   node tests/verify.mjs palette          le rose reste le plus lumineux (jour, nuit)
 //   node tests/verify.mjs portrait         cadrage en 1280×720 et 1920×1080 (site pour PC uniquement)
 //   options : --http (sert via http://127.0.0.1:4173 au lieu de file://), --headed
 import { chromium } from 'playwright-core';
@@ -17,7 +19,8 @@ const useHttp = args.includes('--http');
 const headed = args.includes('--headed');
 const OUT = path.join(root, 'shots', 'verify');
 fs.mkdirSync(OUT, { recursive: true });
-const pageUrl = (seed) => (useHttp ? `http://127.0.0.1:4173/` : pathToFileURL(path.join(root, 'sakura-ascii.html')).href) + (seed ? `#seed=${encodeURIComponent(seed)}` : '');
+const htmlArg = args.includes('--html') ? path.resolve(args[args.indexOf('--html') + 1]) : path.join(root, 'sakura-ascii.html');
+const pageUrl = (seed) => (useHttp ? `http://127.0.0.1:4173/` : pathToFileURL(htmlArg).href) + (seed ? `#seed=${encodeURIComponent(seed)}` : '');
 
 async function launch() {
   for (const channel of ['msedge', 'chrome']) {
@@ -292,7 +295,8 @@ try {
     await page.evaluate(() => { __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
     await page.waitForTimeout(1000);
     const ssBefore = await page.evaluate(() => __sakura.supersample);
-    const measureStill = (pauseCycles) => page.evaluate(async (pauseCycles) => {
+    const measureStill = (pauseCycles, day = 0.25) => page.evaluate(async ([pauseCycles, day]) => {
+      __sakura.cycles.day = day;
       __sakura.cycles.paused = pauseCycles;
       await new Promise((res) => setTimeout(res, 500));
       const R = __sakura.readCells();
@@ -330,50 +334,214 @@ try {
       const changedT = new Set(), changedE = new Set(), changedS = new Set(), detail = [];
       let anyChanges = 0, prev = R;
       const toggles = new Uint16Array(R.glyph.length);
+      // clignotement : retour rapide A→B→A (B tenu 1 ou 2 images) ; 3 retours ou plus en 2,5 s = la case clignote
+      const blinks = new Uint16Array(R.glyph.length);
+      const g1 = R.glyph.slice(), g2 = R.glyph.slice(), g3 = R.glyph.slice();
+      const hist = new Map();
       for (let f = 0; f < 150; f++) {
         await new Promise((res) => requestAnimationFrame(res));
         const C = __sakura.readCells();
         for (const k of trunk) if (C.glyph[k] !== R.glyph[k]) { if (!changedT.has(k)) detail.push(`${R.chars[R.glyph[k] - 1] ?? ' '}${R.cat[k]}→${C.chars[C.glyph[k] - 1] ?? ' '}${C.cat[k]} @${k % cols},${Math.floor(k / cols)}`); changedT.add(k); }
         for (const k of edge) if (C.glyph[k] !== R.glyph[k]) changedE.add(k);
-        for (const k of sky) if (C.glyph[k] !== R.glyph[k]) changedS.add(k);
-        for (let k = 0; k < C.glyph.length; k++) if (C.glyph[k] !== prev.glyph[k]) { anyChanges++; toggles[k]++; }
+        // ciel vide : les étoiles (famille 3) et les nuages (8) qui scintillent ou dérivent exprès ne comptent pas
+        for (const k of sky) if (C.glyph[k] !== R.glyph[k] && C.cat[k] !== 3 && C.cat[k] !== 8 && !(R.glyph[k] && (R.cat[k] === 3 || R.cat[k] === 8))) changedS.add(k);
+        for (let k = 0; k < C.glyph.length; k++) {
+          if (C.glyph[k] !== prev.glyph[k]) {
+            anyChanges++; toggles[k]++;
+            // suite des glyphes des cases qui changent souvent (diagnostic du clignotement)
+            if ((C.glyph[k] === g2[k] && g2[k] !== g1[k]) || (C.glyph[k] === g3[k] && g1[k] === g2[k] && g2[k] !== g3[k])) blinks[k]++;
+            if ((toggles[k] >= 4 || blinks[k] >= 1) && !hist.has(k)) hist.set(k, []);
+          }
+          if (hist.has(k)) hist.get(k).push(`${C.chars[C.glyph[k] - 1] ?? '·'}${C.cat[k]}`);
+        }
+        g3.set(g2); g2.set(g1); g1.set(C.glyph);
         prev = C;
       }
+      const flickerCells = [...hist.keys()].filter((k) => blinks[k] >= 3).slice(0, 6)
+        .map((k) => `@${k % cols},${Math.floor(k / cols)} (${blinks[k]} retours) ${hist.get(k).slice(-40).join(' ')}`);
       return { trunk: trunk.length, edge: edge.length, sky: sky.length, trunkChanges: changedT.size, edgeChanges: changedE.size, skyChanges: changedS.size, perFrame: +(anyChanges / 150).toFixed(1), cells: cols * rows, detail: detail.join(' '),
-        // scintillement : une case qui change 8 fois ou plus en 150 images (2,5 s) clignote
-        flicker: toggles.reduce((n, v) => n + (v >= 8 ? 1 : 0), 0) };
-    }, pauseCycles);
+        flicker: blinks.reduce((n, v) => n + (v >= 3 ? 1 : 0), 0), flickerCells: flickerCells.join(' | '),
+        // pour info : cases qui changent 8 fois ou plus en 2,5 s (le balancement de la couronne au vent en fait partie)
+        busy: toggles.reduce((n, v) => n + (v >= 8 ? 1 : 0), 0), blinkTotal: blinks.reduce((n, v) => n + v, 0) };
+    }, [pauseCycles, day]);
     const res = await measureStill(true);
+    const dusk = await measureStill(true, 0.5);
+    const night = await measureStill(true, 0.78);
     const withCycles = await measureStill(false);
     report('brise + herbe en marche (cycles en pause) : cœur du tronc immobile', res.trunk > 10 && res.trunkChanges === 0, `${res.trunk} cases surveillées, ${res.trunkChanges} ont changé ${res.detail}`);
     console.log(`     bords du tronc (bois + herbe qui ondule derrière) : ${res.edgeChanges} / ${res.edge} cases ont changé au moins une fois en 150 images`);
     report('brise + herbe en marche (cycles en pause) : ciel vide immobile', res.sky > 500 && res.skyChanges === 0, `${res.sky} cases surveillées, ${res.skyChanges} ont changé`);
     console.log(`     avec le cycle jour/nuit en marche (×1) : ${withCycles.trunkChanges} / ${withCycles.trunk} cases du cœur du tronc ont changé une fois (la lumière tourne), ciel ${withCycles.skyChanges} / ${withCycles.sky}`);
-    report('aucune case ne clignote (≥ 8 changements en 2,5 s)', res.flicker === 0, `${res.flicker} case(s)`);
+    for (const [r, name] of [[res, 'jour'], [dusk, 'couchant'], [night, 'nuit']]) {
+      report(`aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), ${name}`, r.flicker === 0, `${r.flicker} case(s) ${r.flickerCells}`);
+      console.log(`     ${name} : ${r.blinkTotal} retours rapides en tout ; ${r.busy} case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)`);
+    }
+    report('couchant : ciel vide immobile', dusk.skyChanges === 0, `${dusk.skyChanges} / ${dusk.sky}`);
+    console.log(`     nuit : ${night.skyChanges} / ${night.sky} cases de ciel vide ont changé (étoiles qui scintillent exprès)`);
     console.log(`     sur-échantillonnage ${ssBefore} → ${await page.evaluate(() => __sakura.supersample)}`);
     console.log(`     pour info : ${res.perFrame} cases changent par image en moyenne sur ${res.cells} (brise + herbe + cycles)`);
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'perf') {
+    // 1080p, 60 i/s visées : p95 de l'intervalle entre deux images ≤ 17,5 ms (aucune image sautée),
+    // au calme puis sous la pluie de pétales au maximum, en plein jour puis au couchant (rayons, nuages)
     const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1920, height: 1080 });
     await grow(page);
-    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; });
+    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.cycles.day = 0.25; __sakura.autoQuality = false; });
     const measure = () => page.evaluate(async () => {
       const t = []; let last = performance.now();
       await new Promise((res) => { let n = 0; const f = (now) => { t.push(now - last); last = now; if (++n < 300) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
       t.shift(); t.sort((x, y) => x - y);
       const s = __sakura.stats;
-      return { median: t[t.length >> 1], p95: t[Math.floor(t.length * 0.95)], worst: t[t.length - 1], petals: s.petals, petalMs: s.petalMs, cpuMs: s.cpuMs, cols: s.cols, rows: s.rows };
+      return { median: t[t.length >> 1], p95: t[Math.floor(t.length * 0.95)], worst: t[t.length - 1], petals: s.petals, petalMs: s.petalMs, cpuMs: s.cpuMs, cols: s.cols, rows: s.rows, ss: __sakura.supersample };
     });
-    const calm = await measure();
-    report('1920×1080 au calme', calm.p95 < 34, `rAF médiane ${calm.median.toFixed(1)} ms, p95 ${calm.p95.toFixed(1)} ms, pire ${calm.worst.toFixed(1)} ms, grille ${calm.cols}×${calm.rows}`);
+    const LIMIT = 17.5;
+    const fmt = (m) => `rAF médiane ${m.median.toFixed(1)} ms, p95 ${m.p95.toFixed(1)} ms, pire ${m.worst.toFixed(1)} ms, CPU image ${m.cpuMs.toFixed(1)} ms, grille ${m.cols}×${m.rows}, SS ${m.ss}`;
     const vp = page.viewportSize();
-    for (let i = 0; i < 16; i++) { await page.mouse.click(vp.width * (0.08 + 0.04 * (i % 4)), vp.height * 0.12); await page.waitForTimeout(150); }
-    const rain = await measure();
-    report('1920×1080 pluie au maximum', rain.p95 < 34, `${rain.petals} pétales, rAF médiane ${rain.median.toFixed(1)} ms, p95 ${rain.p95.toFixed(1)} ms, pire ${rain.worst.toFixed(1)} ms, simulation ${rain.petalMs} ms, CPU image ${rain.cpuMs.toFixed(1)} ms`);
-    await page.screenshot({ path: path.join(OUT, 'perf-1080-pluie.png') });
+    const rainMax = async () => { for (let i = 0; i < 16; i++) { await page.mouse.click(vp.width * (0.08 + 0.04 * (i % 4)), vp.height * 0.12); await page.waitForTimeout(150); } };
+    for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant']]) {
+      await page.evaluate((d) => { __sakura.cycles.day = d; __sakura.petals.clear(); }, day);
+      await page.waitForTimeout(600);
+      const calm = await measure();
+      report(`1920×1080 au calme, ${name}`, calm.p95 <= LIMIT, fmt(calm));
+      await rainMax();
+      const rain = await measure();
+      report(`1920×1080 pluie au maximum, ${name}`, rain.p95 <= LIMIT && rain.petals >= 2000, `${rain.petals} pétales, simulation ${rain.petalMs} ms, ${fmt(rain)}`);
+      await page.screenshot({ path: path.join(OUT, `perf-1080-pluie-${name}.png`) });
+    }
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     console.log(`     GPU : ${await page.evaluate(() => __sakura.gpu)}`);
+    await ctx.close();
+  } else if (mode === 'stability-afk') {
+    // Stabilité en rotation AFK (10 °/s) : (b) allers-retours A→B→A en ≤ 3 images, pondérés par l'écart d'encre,
+    // pour 1000 cases encrées, par famille ; (a) bande lointaine (haut de l'image) comparée à l'image
+    // précédente décalée du meilleur nombre entier de colonnes : ce qui ne fait que glisser ne compte pas.
+    const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1600, height: 900 });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 78); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
+    await page.waitForTimeout(2500);
+    const LIMITS = { total: 6.0, tapis: 8, roche: 5 };
+    const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
+    const results = {};
+    for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant'], [0.78, 'nuit']]) {
+      if (only && !only.includes(name)) continue;
+      const r = await page.evaluate(async ([seconds, day]) => {
+        __sakura.cycles.day = day;
+        __sakura.afk = true;
+        // rotation d'un pas fixe par image (10 °/s à 60 i/s) : la lecture GPU ralentit la mesure, pas le mouvement vu
+        __sakura.afkFixedDt = 1 / 60;
+        __sakura.setManualAfk(true);
+        await new Promise((res) => setTimeout(res, 4500)); // montée en vitesse (~3 s)
+        const fam = ['fleurs', 'bois', 'herbe', 'ciel', 'roche', 'tapis', 'plaine', 'brume', 'nuages', 'f9', 'f10', 'f11'];
+        const chars = __sakura.readCells().chars;
+        // encre de chaque glyphe, mesurée avec une même police de référence
+        const cv = document.createElement('canvas'); cv.width = 24; cv.height = 40;
+        const g2 = cv.getContext('2d', { willReadFrequently: true });
+        g2.font = 'bold 32px Consolas, monospace'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+        const inkOf = chars.map((ch) => {
+          g2.fillStyle = '#000'; g2.fillRect(0, 0, 24, 40); g2.fillStyle = '#fff'; g2.fillText(ch, 12, 21);
+          const d = g2.getImageData(0, 0, 24, 40).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i];
+          return s / (255 * 24 * 40);
+        });
+        const maxInk = Math.max(...inkOf);
+        const ink = (gi) => (gi ? inkOf[gi - 1] / maxInk : 0);
+        let h0 = null, h1 = null, h2 = null, wrev = 0, frames = 0, inked = 0;
+        const wrevCat = new Array(12).fill(0), cellsCat = new Array(12).fill(0);
+        let bandBad = 0, bandCells = 0, pointPass = 0;
+        const t0 = performance.now();
+        while (performance.now() - t0 < seconds * 1000) {
+          await new Promise((res) => requestAnimationFrame(res));
+          const R = __sakura.readCells();
+          const g = R.glyph, { cols, rows } = R;
+          if (h0) {
+            // un point isolé (étoile, luciole) qui glisse d'environ une case par image traverse une case en une
+            // seule image (vide → point → vide) : c'est du mouvement, pas un aller-retour ; compté à part
+            const isolated = (h, k) => {
+              const c0 = k % cols, r0 = (k - c0) / cols;
+              for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+                if (!dr && !dc) continue;
+                const c = c0 + dc, r = r0 + dr;
+                if (c >= 0 && r >= 0 && c < cols && r < rows && h[r * cols + c]) return false;
+              }
+              return true;
+            };
+            for (let k = 0; k < g.length; k++) {
+              if (g[k] !== h0[k] && ((h1 && g[k] === h1[k]) || (h2 && g[k] === h2[k] && h1 && h1[k] !== g[k]))) {
+                const w = Math.abs(ink(g[k]) - ink(h0[k]));
+                if (!g[k] && h0[k] && isolated(h0, k)) { pointPass += w; continue; }
+                wrev += w; wrevCat[R.cat[k]] += w;
+              }
+            }
+            // (a) bande lointaine : 38 % du haut de l'image (ciel, reliefs), meilleur décalage entier
+            const r0 = Math.floor(rows * 0.62);
+            let best = Infinity, bestN = 0;
+            for (let dx = -3; dx <= 3; dx++) {
+              let bad = 0, n = 0;
+              for (let r = r0; r < rows; r++) for (let c = 4; c < cols - 4; c++) {
+                const a = g[r * cols + c], b = h0[r * cols + c + dx];
+                if (a || b) { n++; if (Math.abs(ink(a) - ink(b)) > 0.15) bad++; }
+              }
+              if (bad < best) { best = bad; bestN = n; }
+            }
+            bandBad += best; bandCells += bestN;
+          }
+          for (let k = 0; k < g.length; k++) if (g[k]) { inked++; cellsCat[R.cat[k]]++; }
+          h2 = h1; h1 = h0; h0 = g.slice();
+          frames++;
+        }
+        const secs = (performance.now() - t0) / 1000;
+        __sakura.setManualAfk(false);
+        __sakura.afkFixedDt = 0;
+        __sakura.afk = false;
+        const byFamW = {};
+        fam.forEach((f, i) => { if (cellsCat[i] / frames > 5) byFamW[f] = +((wrevCat[i] / secs) / (cellsCat[i] / frames) * 1000).toFixed(2); });
+        return {
+          fps: +(frames / secs).toFixed(1),
+          total: +((wrev / secs) / (inked / frames) * 1000).toFixed(2),
+          byFamW,
+          bandeLointaine: +(100 * bandBad / Math.max(1, bandCells)).toFixed(2),
+          pointsQuiGlissent: +((pointPass / secs) / (inked / frames) * 1000).toFixed(2),
+        };
+      }, [10, day]);
+      results[name] = r;
+      report(`AFK ${name} : allers-retours pondérés ≤ ${LIMITS.total} pour 1000 cases`, r.total <= LIMITS.total, `${r.total} ${JSON.stringify(r.byFamW)}, ${r.fps} i/s pendant la mesure`);
+      for (const f of ['tapis', 'roche']) if (r.byFamW[f] !== undefined) report(`AFK ${name} : ${f} ≤ ${LIMITS[f]}`, r.byFamW[f] <= LIMITS[f], String(r.byFamW[f]));
+      console.log(`     bande lointaine : ${r.bandeLointaine} % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : ${r.pointsQuiGlissent}`);
+      await page.waitForTimeout(1500);
+    }
+    fs.writeFileSync(path.join(OUT, 'stability-afk.json'), JSON.stringify(results, null, 1));
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'palette') {
+    // Le rose reste l'élément le plus lumineux : luminance des glyphes par famille (couleur réelle, avant halo)
+    const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1600, height: 900 });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 78); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.petalsEnabled = false; __sakura.petals.clear(); });
+    await page.waitForTimeout(2500);
+    const names = ['fleurs', 'bois', 'herbe', 'ciel', 'roche', 'tapis', 'plaine', 'brume', 'nuages'];
+    for (const [day, name, strict] of [[0.25, 'jour', true], [0.78, 'nuit', true], [0.5, 'couchant', false]]) {
+      await page.evaluate((d) => { __sakura.cycles.day = d; }, day);
+      await page.waitForTimeout(700);
+      const L = await page.evaluate(() => {
+        const R = __sakura.readCellsColor();
+        const by = {};
+        for (let k = 0; k < R.glyph.length; k++) {
+          if (!R.glyph[k] || R.oriented[k]) continue;
+          const c = R.color, y = 0.2126 * c[k * 4] + 0.7152 * c[k * 4 + 1] + 0.0722 * c[k * 4 + 2];
+          (by[R.cat[k]] ||= []).push(y);
+        }
+        const q = (a, p) => { a.sort((x, y) => x - y); return a[Math.floor((a.length - 1) * p)]; };
+        const out = {};
+        for (const [cat, a] of Object.entries(by)) if (a.length > 30) out[cat] = { p50: q(a, 0.5), p90: q(a, 0.9), n: a.length };
+        return out;
+      });
+      const pink = L[0]?.p50 ?? 0;
+      const worst = [1, 2, 4, 6].filter((c) => L[c]).map((c) => [names[c], L[c].p90]).sort((a, b) => b[1] - a[1]);
+      const detail = Object.entries(L).map(([c, v]) => `${names[c]} p50 ${v.p50.toFixed(0)} p90 ${v.p90.toFixed(0)}`).join(', ');
+      if (strict) report(`${name} : le rose reste le plus lumineux (p90 du décor < p50 des fleurs)`, worst.length > 0 && worst[0][1] < pink, detail);
+      else console.log(`     ${name} (information) : ${detail}`);
+    }
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'a11y') {
     // mouvement réduit (PC 1280×720 : le site ne vise pas le mobile)

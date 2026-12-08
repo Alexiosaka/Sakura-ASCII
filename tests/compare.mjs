@@ -102,6 +102,47 @@ for (const [d, name] of [[0.03, 'aube'], [0.25, 'jour'], [0.5, 'crepuscule'], [0
 }
 await setDay(0.25);
 
+// 12. soleil du jour depuis la vue de départ, à plusieurs heures ; puis vue tournée vers le soleil
+// (azimut de la caméra dos au soleil inversé : __sakura.sunCameraAz(), absent des anciennes versions → 200°)
+await view(20, 78);
+for (const d of [0.15, 0.25, 0.35, 0.42]) {
+  await setDay(d); await page.waitForTimeout(500);
+  await shot(`12-jour-soleil-${String(d).slice(2)}.png`);
+}
+await setDay(0.35); await page.waitForTimeout(300);
+const sunAz = await page.evaluate(() => (__sakura.sunCameraAz ? __sakura.sunCameraAz() : 200));
+await view(sunAz, 84);
+await shot('12-jour-face-au-soleil.png');
+
+// 13. coucher de soleil à plusieurs moments (vue de départ), puis contre-jour : bord de la couronne, pétales en vol
+await view(20, 78);
+for (const [d, n] of [[0.46, 1], [0.5, 2], [0.52, 3], [0.545, 4]]) {
+  await setDay(d); await page.waitForTimeout(600);
+  await shot(`13-couchant-${n}.png`);
+}
+await setDay(0.5); await page.waitForTimeout(300);
+await page.evaluate(() => { __sakura.petals.clear(); __sakura.petals.emit(500, 0); });
+await page.waitForTimeout(1400);
+const crownEdge = await page.evaluate(() => {
+  // point de la couronne le plus proche du soleil à l'écran (ou le bord gauche de la couronne)
+  const t = __sakura.tree.data, s = __sakura.sunScreen ? __sakura.sunScreen() : null;
+  let best = null, bd = Infinity;
+  for (const n of t.nodes) {
+    if (n.kind < 2) continue;
+    const p = __sakura.screenOf(...n.p);
+    const d = s ? Math.hypot(p.x - s.x, p.y - s.y) : p.x;
+    if (d < bd) { bd = d; best = n.p; }
+  }
+  return best;
+});
+await shot('13-contre-jour.png', await clipAround(crownEdge, 800, 450));
+await page.evaluate(() => __sakura.petals.clear());
+
+// 14. aube
+await setDay(0.04); await page.waitForTimeout(600);
+await shot('14-aube.png');
+await setDay(0.25);
+
 // 9. pétales au sol : une pluie, puis on attend qu'ils se posent
 await page.evaluate(() => { __sakura.petals.clear(); __sakura.petals.emit(900, 0); });
 await page.waitForTimeout(1600);

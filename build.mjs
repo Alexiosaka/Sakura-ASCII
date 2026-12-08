@@ -54,10 +54,31 @@ async function checkConfig(src) {
   if (differ.length) console.log(`[build] réglages différents des défauts (accepté) : ${differ.join(', ')}`);
 }
 
+// Icônes de l'onglet : PNG de assets/, intégrés en data URI (le fichier reste autonome).
+// Contrôle : signature PNG et dimensions lues dans l'en-tête IHDR.
+const ICONS = [32, 64, 180];
+function iconDataUri(size) {
+  const f = path.join(root, 'assets', `favicon-${size}.png`);
+  if (!fs.existsSync(f)) throw new Error(`icône absente : assets/favicon-${size}.png`);
+  const buf = fs.readFileSync(f);
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(sig) || buf.toString('ascii', 12, 16) !== 'IHDR') {
+    throw new Error(`assets/favicon-${size}.png n'est pas un PNG valide`);
+  }
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  if (w !== size || h !== size) throw new Error(`assets/favicon-${size}.png mesure ${w}×${h} au lieu de ${size}×${size}`);
+  return `data:image/png;base64,${buf.toString('base64')}`;
+}
+
 async function assemble(bundle) {
   const configSrc = fs.readFileSync(CONFIG, 'utf8').trim();
   await checkConfig(configSrc);
-  const tpl = fs.readFileSync(TEMPLATE, 'utf8');
+  let tpl = fs.readFileSync(TEMPLATE, 'utf8');
+  for (const size of ICONS) {
+    const mark = `@@ICON_${size}@@`;
+    if (!tpl.includes(mark)) throw new Error(`repère ${mark} absent du gabarit`);
+    tpl = tpl.replace(mark, () => iconDataUri(size));
+  }
   const safeBundle = bundle.replace(/<\/script/gi, '<\\/script');
   const html = tpl
     .replace('/*@@CONFIG@@*/', () => configSrc)
@@ -94,7 +115,7 @@ if (watch) {
     }],
   });
   await ctx.watch();
-  for (const f of [CONFIG, TEMPLATE]) {
+  for (const f of [CONFIG, TEMPLATE, ...ICONS.map((s) => path.join(root, "assets", `favicon-${s}.png`))]) {
     fs.watch(f, () => { if (last) assemble(last).catch((e) => console.error('[build]', e.message)); });
   }
   console.log('[build] surveillance active (Ctrl+C pour arrêter)');

@@ -156,19 +156,25 @@ void main() {
   float Ihaze = (0.14 + 0.12 * pn) * mix(1.0, uSkyLight, 0.5) * uGrassGain;
   float aer = mix(0.3 * smoothstep(8.0, 30.0, dc), mix(0.2 + 0.3 * smoothstep(20.0, 40.0, r), 1.0, hazeW), plainW);
 
-  // tapis de pétales tombés : dense sous la couronne, clairsemé vers son bord
-  // (bruit pas plus fin qu'une case au sol : en vue rasante, plus fin, il scintillerait quand la caméra tourne)
-  float pn5 = vnoise(q * 6.5 + 5.0) * 0.7 + vnoise(q * 14.0 + 1.7) * 0.3;
+  // tapis de pétales tombés : dense sous la couronne, clairsemé vers son bord.
+  // Le bruit est choisi à l'échelle de l'empreinte d'une case au sol DANS SA PLUS GRANDE DIMENSION (en vue rasante,
+  // une case couvre au sol 4 à 5 fois plus en profondeur qu'en largeur) : rien de plus fin qu'une case, donc pas de
+  // fourmillement quand la caméra tourne. Présence en fondu (pas de seuil dur) : la frontière se décide sur la moyenne.
+  float fpMax = max(length(dFdx(q)), length(dFdy(q))) * (uCellWorld / uPixelWorld); // m par case, direction la plus étirée
+  float pn5 = cellNoise(q, max(fp, fpMax * 0.8), 5.0) * 0.75 + vnoise(q * 1.3 + 2.2) * 0.25;
   float pc = uCarpet * pow(under, 1.1) * (0.6 + 0.4 * vnoise(q * 1.3 + 2.2));
-  if (pn5 > 1.0 - 1.05 * pc) {
-    float Ip = (0.62 + 0.2 * pn5) * mix(0.8, 1.0, light) * (1.0 - 0.3 * sh);
-    asciiOutCat(Ip, smoothstep(0.7, 0.95, pn5) * 0.5, 5, fade);
-  } else {
-    asciiExtra(vec2(sin(lean), cos(lean)), leanW * (1.0 - plainW), mix(grassPat, smoothstep(0.3, 0.7, pn), plainW), aer);
-    float Iall = mix(I, mix(Iplain, Ihaze, hazeW), plainW);
-    float toneAll = mix(tone, smoothstep(0.55, 0.85, pn), plainW);
-    asciiOutX(Iall, toneAll, vec4(0.0, 0.0, 1.0 - plainW, 0.0), vec4(0.0, 0.0, plainW * (1.0 - hazeW), plainW * hazeW), fade, 0.0);
-  }
+  float thrC = 1.0 - 1.05 * pc;
+  float carpetW = smoothstep(thrC - 0.05, thrC + 0.05, pn5);
+  // intensité portée par la densité d'ensemble du tapis (lente dans l'espace), pas par le grain
+  float Ip = (0.56 + 0.3 * smoothstep(0.25, 0.85, pc)) * mix(0.9, 1.0, light) * (1.0 - 0.2 * sh);
+  float carpetPat = smoothstep(0.3, 0.7, cellNoise(q, max(fp, fpMax) * 1.5, 91.0));
+  asciiExtra(vec2(sin(lean), cos(lean)), leanW * (1.0 - plainW) * (1.0 - carpetW), mix(mix(grassPat, smoothstep(0.3, 0.7, pn), plainW), carpetPat, carpetW), aer * (1.0 - carpetW));
+  float Iall = mix(I, mix(Iplain, Ihaze, hazeW), plainW);
+  float toneAll = mix(tone, smoothstep(0.55, 0.85, pn), plainW);
+  Iall = mix(Iall, Ip, carpetW);
+  toneAll = mix(toneAll, smoothstep(0.6, 0.9, pn5) * 0.5, carpetW);
+  float g = 1.0 - carpetW;
+  asciiOutX(Iall, toneAll, vec4(0.0, 0.0, g * (1.0 - plainW), 0.0), vec4(0.0, carpetW, g * plainW * (1.0 - hazeW), g * plainW * hazeW), fade, 0.0);
 }`;
 
 export function createGround(U, { decor = 1 } = {}) {

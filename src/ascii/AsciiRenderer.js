@@ -1,13 +1,16 @@
 // Traduction d'une scène three.js en caractères, entièrement sur GPU.
 // Module indépendant : il ne connaît que le contrat de asciiMaterial.js.
 //
-//   scène ──(MRT ×5, sous-échantillonnée SS×SS par case)──► moyenne par case (+ barycentre des bords)
-//        ──► catégorie, palier choisi par l'encre, trait orienté / contour, variante ancrée (ping-pong)
-//        ──► halo (source + flou H+V à pas constant en pixels) ──► glyphes à l'écran
+//   scène ──(MRT ×6, sous-échantillonnée SS×SS par case)──► moyenne par case (+ barycentre des bords)
+//        ──► catégorie, palier choisi par l'encre, trait orienté / contour, variante ancrée, masque solide (ping-pong)
+//        ──► halo (source + flou H+V à pas constant en pixels) et « air » (masque solide, lointain, nuages)
+//        ──► ciel (fonction de la scène, 2× la résolution des cases) ──► rayons (au couchant)
+//        ──► glyphes à l'écran sur le ciel masqué, voile de brume, rayons, halo
 import * as THREE from 'three';
 import { buildGlyphAtlas } from './glyphAtlas.js';
 import {
   FULLSCREEN_VERT, DOWNSAMPLE_FRAG, STATE_FRAG, GLOW_SRC_FRAG, GLOW_H_FRAG, GLOW_V_FRAG, COMPOSITE_FRAG, PROBE_FRAG,
+  RAYS_FRAG, DEFAULT_SKY_GLSL, skyFrag,
   CATS, MAX_LEVELS, MAX_VARIANTS, ORIENTED_GLYPHS, CONTOUR_GLYPHS,
 } from './shaders.js';
 
@@ -61,6 +64,7 @@ function makeTarget(w, h, { count = 1, type = THREE.HalfFloatType, filter = THRE
   });
 }
 
+const _v4 = new THREE.Vector4();
 const fill = (arr, n, def) => Array.from({ length: n }, (_, i) => (arr && arr[i] !== undefined ? arr[i] : def));
 
 export class AsciiRenderer {
@@ -75,7 +79,7 @@ export class AsciiRenderer {
    *   contourGlyphs   : 8 glyphes de contour de la couronne [haut, haut-droite, droite, bas-droite, bas, bas-gauche, gauche, haut-gauche]
    *   orientedGlyphs  : 6 glyphes de pétale [horizontal, \\, |, /, biais, face] ; groundGlyphs : 4 glyphes plats (posés)
    *   palette         : { background, haze, categories: [[ombre/a, b, lumière] …] } en '#rrggbb'
-   *   par catégorie   : priority, tintAmount, gain, dim, lightAmount, glowWeight, exposure, occluders
+   *   par catégorie   : hystK (multiplicateur d'hystérésis), priority, tintAmount, gain, dim, lightAmount, glowWeight, exposure, occluders
    *   supersample, hysteresis, glow, exposure, gamma, aerial, hazeI, inkGamma, inkMix, orientedMinI, flashGlow, flashGain
    */
   constructor(renderer, o) {
@@ -84,7 +88,7 @@ export class AsciiRenderer {
       supersample: 3, hysteresis: 0.2, hystAbs: 0.03, glow: 0.35, exposure: 1, gamma: 1,
       fontWeight: 'normal', aerial: 1, hazeI: 0.16, inkGamma: 0.5, inkMix: 0.6, lineMin: 0.45,
       orientedCategory: 0, orientedDominance: 0.55, orientedMinCov: 0.06, orientedCrowd: 1.6, orientedMinI: 0.2,
-      flashGlow: 1.4, flashGain: 0.6,
+      flashGlow: 1.4, flashGain: 0.6, denoise: 0.45,
       ...o,
     };
     const O = this.o;
@@ -97,6 +101,7 @@ export class AsciiRenderer {
     O.catExposure = fill(O.catExposure, CATS, 1);
     O.occluders = fill(O.occluders, CATS, 1);
     O.lineCov = fill(O.lineCov, CATS, 0);
+    O.hystK = fill(O.hystK, CATS, 1);
     this.cols = 1; this.rows = 1; this.dpr = 0;
     this.atlas = null;
     this.reset = true;
@@ -114,6 +119,7 @@ export class AsciiRenderer {
       uDim: { value: O.dim.slice() },
       uTintAmt: { value: O.tintAmount.slice() },
       uTint: { value: new THREE.Vector3(1, 1, 1) },
+      uTintShadow: { value: new THREE.Vector3(1, 1, 1) },
       uHaze: { value: new THREE.Vector3(0.3, 0.33, 0.4) },
     };
     this.paletteUniforms = palette;
@@ -130,44 +136,55 @@ export class AsciiRenderer {
     const v4 = (a, i) => new THREE.Vector4(a[i], a[i + 1], a[i + 2], a[i + 3]);
 
     this.down = new Pass(DOWNSAMPLE_FRAG, {
-      tData: { value: null }, tCat: { value: null }, tOriented: { value: null }, tCat2: { value: null }, tExtra: { value: null },
+      tData: { value: null }, tCat: { value: null }, tOriented: { value: null }, tCat2: { value: null }, tExtra: { value: null }, tCat3: { value: null },
       uSS: { value: 3 }, uSrcSize: { value: [1, 1] },
     });
     this.state = new Pass(STATE_FRAG, {
-      tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tOriented: { value: null },
+      tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tCat3: { value: null }, tOriented: { value: null },
       tExtra: { value: null }, tMoment: { value: null }, tPrev: { value: null }, tPrev2: { value: null },
       tRamp: { value: this.rampTex },
       uGrid: gridI, uLevels: levels, uExpo: { value: O.catExposure.slice() },
-      uHyst: { value: O.hysteresis }, uHystAbs: { value: O.hystAbs },
+      uHyst: { value: O.hysteresis }, uHystAbs: { value: O.hystAbs }, uHystK: { value: O.hystK.slice() },
       uExposure: { value: O.exposure }, uGamma: { value: O.gamma }, uReset: { value: 1 },
-      uPrioA: { value: v4(O.priority, 0) }, uPrioB: { value: v4(O.priority, 4) },
+      uPrioA: { value: v4(O.priority, 0) }, uPrioB: { value: v4(O.priority, 4) }, uPrioC: { value: v4(O.priority, 8) },
       uOrientedCategory: { value: O.orientedCategory },
       uOrientedDominance: { value: O.orientedDominance },
       uOrientedMinCov: { value: O.orientedMinCov },
       uOrientedMinI: { value: O.orientedMinI },
       uOrientedCrowd: { value: O.orientedCrowd },
-      uOccA: { value: v4(O.occluders, 0) }, uOccB: { value: v4(O.occluders, 4) },
+      uOccA: { value: v4(O.occluders, 0) }, uOccB: { value: v4(O.occluders, 4) }, uOccC: { value: v4(O.occluders, 8) },
       uFamGlyph: { value: new Array(CATS * 4).fill(-1) },
       uLineCov: { value: O.lineCov.slice() },
       uLineMin: { value: O.lineMin },
       uContour: { value: new Array(CONTOUR_GLYPHS).fill(-1) },
       uAerial: { value: O.aerial },
       uHazeI: { value: O.hazeI },
+      uDenoise: { value: O.denoise },
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
-      tState: { value: null }, tAux: { value: null },
-      uGlowW: { value: O.glowWeight.slice() }, uFlashGlow: { value: O.flashGlow }, ...palette,
+      tState: { value: null }, tState2: { value: null }, tAux: { value: null },
+      uGlowW: { value: O.glowWeight.slice() }, uFlashGlow: { value: O.flashGlow }, uPetalGlowBoost: { value: 0 }, ...palette,
     });
     this.glowH = new Pass(GLOW_H_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
     this.glowV = new Pass(GLOW_V_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
+    const view = { uInvVP: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() } };
+    this.viewUniforms = view;
     this.composite = new Pass(COMPOSITE_FRAG, {
       tState: { value: null }, tState2: { value: null }, tAux: { value: null }, tGlow: { value: null }, tAtlas: { value: null },
+      tAir: { value: null }, tSky: { value: null }, tRays: { value: null },
       uCellPx: { value: [1, 1] }, uOffsetPx: { value: [0, 0] }, uGrid: gridI,
       uBg: { value: new THREE.Vector3() }, uGlow: { value: O.glow }, uFlashGain: { value: O.flashGain },
-      uInvVP: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
       uHzColor: { value: new THREE.Vector3() }, uHzDir: { value: new THREE.Vector3(1, 0, 0) },
-      ...palette, ...glyphU,
+      uVeilColor: { value: new THREE.Vector3() }, uVeil: { value: new THREE.Vector2(0.01, 0.02) }, uHazeSky: { value: 0 },
+      uRayColor: { value: new THREE.Vector3() }, uSunUV: { value: new THREE.Vector2() },
+      uGlare: { value: new THREE.Vector3() }, uBacklight: { value: new THREE.Vector3() }, uPetalSpark: { value: 0 },
+      ...view, ...palette, ...glyphU,
     });
+    this.rays = new Pass(RAYS_FRAG, { tAir: { value: null }, uSunUV: this.composite.uniforms.uSunUV, uAspect: { value: 1 }, uGrid: gridI });
+    this.sunDir = new THREE.Vector3(0, -1, 0); // direction du soleil (monde), pour les rayons
+    this.rayColor = new THREE.Vector3();
+    const cu = this.composite.uniforms;
+    this.setSky(DEFAULT_SKY_GLSL, { uBg: cu.uBg, uHzColor: cu.uHzColor, uHzDir: cu.uHzDir });
     this.probe = new Pass(PROBE_FRAG, { tState: { value: null }, tState2: { value: null }, tAux: { value: null }, uMode: { value: 0 }, ...glyphU, ...palette });
 
     this.setPalette(O.palette);
@@ -197,6 +214,41 @@ export class AsciiRenderer {
   setHaze(v) { this.paletteUniforms.uHaze.value.copy(v); }
 
   setGlow(g) { this.composite.uniforms.uGlow.value = g; }
+
+  /**
+   * Ciel fourni par la scène : GLSL qui définit vec4 skyColor(vec3 dir) (rgb couleur, a éblouissement 0–1)
+   * et ses uniforms (objets partagés : la scène les met à jour, la passe les lit à chaque image).
+   */
+  setSky(glsl, uniforms) {
+    this.sky?.material.dispose();
+    this.sky = new Pass(skyFrag(glsl), { ...uniforms, ...this.viewUniforms, uSkySize: { value: new THREE.Vector2(1, 1) } });
+  }
+
+  /** Teinte des ombres (cases sombres) ; la teinte des lumières est setTint. */
+  setTintShadow(v) { this.paletteUniforms.uTintShadow.value.copy(v); }
+
+  /** Voile de brume à l'horizon : couleur × force, élévation du centre et demi-épaisseur (rad), part de la couleur du ciel. */
+  setVeil(color, elev, width, skyShare) {
+    const c = this.composite.uniforms;
+    c.uVeilColor.value.copy(color);
+    c.uVeil.value.set(elev, width);
+    c.uHazeSky.value = skyShare;
+  }
+
+  /** Rayons crépusculaires : direction du soleil (monde) et couleur × force (zéro : passe sautée). */
+  setRays(sunDir, color) {
+    this.sunDir.copy(sunDir);
+    this.rayColor.copy(color);
+  }
+
+  /** Lumière du soleil sur les glyphes : éblouissement, liseré de contre-jour, pétales qui s'allument. */
+  setSunLight(glare, backlight, petalSpark, petalGlow) {
+    const c = this.composite.uniforms;
+    c.uGlare.value.copy(glare);
+    c.uBacklight.value.copy(backlight);
+    c.uPetalSpark.value = petalSpark;
+    this.glowSrc.uniforms.uPetalGlowBoost.value = petalGlow;
+  }
 
   /** Lueur basse à l'horizon : couleur (déjà multipliée par sa force) et direction de l'astre. */
   setHorizon(color, dir) {
@@ -296,20 +348,22 @@ export class AsciiRenderer {
   /** Taille d'une case en px CSS. */
   get cellCss() { return { w: this.atlas.cellW / this.dpr, h: this.atlas.cellH / this.dpr }; }
 
-  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT]; }
+  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT]; }
 
   _allocTargets() {
     const ss = this.o.supersample;
     const { cols, rows } = this;
     for (const t of this._targets()) t?.dispose();
-    this.sceneRT = makeTarget(cols * ss, rows * ss, { count: 5, depth: true });
-    this.cellRT = makeTarget(cols, rows, { count: 6 });
+    this.sceneRT = makeTarget(cols * ss, rows * ss, { count: 6, depth: true });
+    this.cellRT = makeTarget(cols, rows, { count: 7 });
     this.stateA = makeTarget(cols, rows, { count: 3 });
     this.stateB = makeTarget(cols, rows, { count: 3 });
-    this.glowS = makeTarget(cols, rows, { filter: THREE.LinearFilter });
+    this.glowS = makeTarget(cols, rows, { count: 2, filter: THREE.LinearFilter }); // halo + « air »
     this.glowA = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.glowB = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.probeRT = makeTarget(cols, rows, { type: THREE.UnsignedByteType });
+    this.skyRT = makeTarget(cols * 2, rows * 2, { filter: THREE.LinearFilter });
+    this.raysRT = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.down.uniforms.uSS.value = ss;
     this.down.uniforms.uSrcSize.value = [cols * ss, rows * ss];
     this.reset = true;
@@ -333,13 +387,13 @@ export class AsciiRenderer {
     // 2. moyenne par case
     const d = this.down.uniforms;
     const st = this.sceneRT.textures;
-    d.tData.value = st[0]; d.tCat.value = st[1]; d.tOriented.value = st[2]; d.tCat2.value = st[3]; d.tExtra.value = st[4];
+    d.tData.value = st[0]; d.tCat.value = st[1]; d.tOriented.value = st[2]; d.tCat2.value = st[3]; d.tExtra.value = st[4]; d.tCat3.value = st[5];
     this.down.render(r, this.cellRT);
 
     // 3. catégories, paliers, traits, variantes + hystérésis
     const s = this.state.uniforms;
     const ct = this.cellRT.textures;
-    s.tData.value = ct[0]; s.tCat.value = ct[1]; s.tOriented.value = ct[2]; s.tCat2.value = ct[3]; s.tExtra.value = ct[4]; s.tMoment.value = ct[5];
+    s.tData.value = ct[0]; s.tCat.value = ct[1]; s.tOriented.value = ct[2]; s.tCat2.value = ct[3]; s.tExtra.value = ct[4]; s.tMoment.value = ct[5]; s.tCat3.value = ct[6];
     s.tPrev.value = this.stateA.textures[0];
     s.tPrev2.value = this.stateA.textures[2];
     s.uReset.value = this.reset ? 1 : 0;
@@ -350,16 +404,37 @@ export class AsciiRenderer {
     // 4. halo
     this.glowSrc.uniforms.tState.value = this.stateA.textures[0];
     this.glowSrc.uniforms.tAux.value = this.stateA.textures[1];
+    this.glowSrc.uniforms.tState2.value = this.stateA.textures[2];
     this.glowSrc.render(r, this.glowS);
-    this.glowH.uniforms.tSrc.value = this.glowS.texture;
+    this.glowH.uniforms.tSrc.value = this.glowS.textures[0];
     this.glowH.render(r, this.glowA);
     this.glowV.uniforms.tSrc.value = this.glowA.texture;
     this.glowV.render(r, this.glowB);
 
-    // 5. glyphes à l'écran, sur un fond qui connaît la direction de chaque pixel (lueur d'horizon)
+    // 5. ciel (fonction de la scène), à 2× la résolution des cases
     const c = this.composite.uniforms;
     c.uInvVP.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     c.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+    this.sky.uniforms.uSkySize.value.set(this.cols * 2, this.rows * 2);
+    if (!this.skipSky) this.sky.render(r, this.skyRT);
+    c.tSky.value = this.skyRT.texture;
+    c.tAir.value = this.glowS.textures[1];
+
+    // 6. rayons crépusculaires : seulement quand la scène en demande et que le soleil est devant la caméra
+    c.uRayColor.value.set(0, 0, 0);
+    if (this.rayColor.lengthSq() > 1e-8) {
+      _v4.set(this.sunDir.x, this.sunDir.y, this.sunDir.z, 0).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      if (_v4.w > 1e-4) {
+        c.uSunUV.value.set((_v4.x / _v4.w) * 0.5 + 0.5, (_v4.y / _v4.w) * 0.5 + 0.5);
+        this.rays.uniforms.tAir.value = this.glowS.textures[1];
+        this.rays.uniforms.uAspect.value = camera.aspect;
+        this.rays.render(r, this.raysRT);
+        c.uRayColor.value.copy(this.rayColor);
+      }
+    }
+    c.tRays.value = this.raysRT.texture;
+
+    // 7. glyphes à l'écran
     c.tState.value = this.stateA.textures[0];
     c.tAux.value = this.stateA.textures[1];
     c.tState2.value = this.stateA.textures[2];

@@ -1,7 +1,8 @@
 // Shaders des passes de traduction ASCII. Aucun lien avec la scène : seules les
-// cinq sorties décrites dans asciiMaterial.js font le contrat.
+// six sorties décrites dans asciiMaterial.js font le contrat (plus, en option, la fonction de ciel
+// skyColor(dir) que la scène fournit pour la passe ciel).
 
-export const CATS = 8;              // catégories de couleur (deux vec4)
+export const CATS = 12;             // catégories de couleur (trois vec4)
 export const MAX_LEVELS = 24;       // paliers par catégorie
 export const MAX_VARIANTS = 8;      // variantes de glyphes par palier
 export const ORIENTED_GLYPHS = 10;  // pétales : 6 en vol + 4 posés à plat
@@ -32,6 +33,7 @@ uniform sampler2D tCat;
 uniform sampler2D tOriented;
 uniform sampler2D tCat2;
 uniform sampler2D tExtra;
+uniform sampler2D tCat3;
 uniform int uSS;
 uniform ivec2 uSrcSize;
 layout(location = 0) out highp vec4 oData;
@@ -40,12 +42,14 @@ layout(location = 2) out highp vec4 oOriented;
 layout(location = 3) out highp vec4 oCat2;
 layout(location = 4) out highp vec4 oExtra;
 layout(location = 5) out highp vec4 oMoment;
+layout(location = 6) out highp vec4 oCat3;
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
   ivec2 base = cell * uSS;
   vec4 d = vec4(0.0);
   vec4 c = vec4(0.0);
   vec4 c2 = vec4(0.0);
+  vec4 c3 = vec4(0.0);
   vec4 o = vec4(0.0);
   vec4 e = vec4(0.0);
   vec4 m = vec4(0.0);
@@ -65,6 +69,7 @@ void main() {
       d += w * vec4(sd.r * sd.a, sd.g * sd.a, sd.b * sd.a, sd.a);
       c += w * sc;
       c2 += w * texelFetch(tCat2, q, 0);
+      c3 += w * texelFetch(tCat3, q, 0);
       o += w * texelFetch(tOriented, q, 0);
       e += w * texelFetch(tExtra, q, 0);
       wsum += w;
@@ -75,7 +80,7 @@ void main() {
       }
     }
   }
-  d /= wsum; c /= wsum; c2 /= wsum; o /= wsum; e /= wsum;
+  d /= wsum; c /= wsum; c2 /= wsum; c3 /= wsum; o /= wsum; e /= wsum;
   float tone = d.a > 1e-4 ? d.g / d.a : 0.0;
   oData = vec4(d.r, tone, d.b, d.a);
   oCat = c;
@@ -84,17 +89,20 @@ void main() {
   // trait : reste prémultiplié (force × couverture) ; motif et perspective : moyennes vraies
   oExtra = vec4(e.xy, d.a > 1e-4 ? e.z / d.a : 0.0, d.a > 1e-4 ? e.w / d.a : 0.0);
   oMoment = m / msum;
+  oCat3 = c3;
 }`;
 
 // Passe 2 : catégorie dominante, palier de sa rampe (choisi par l'encre mesurée des glyphes,
 // avec hystérésis), trait orienté ou contour, variante ancrée dans la scène, pétales.
 // Sortie 0 : (palier, catégorie, intensité, glyphe spécial : -1 aucun, 0–9 pétale, 100 + n glyphe n de l'atlas)
 // Sortie 1 : (ton, couverture, éclat, perspective aérienne)
-// Sortie 2 : (variante, classe d'angle ou secteur de contour, mode : 0 rampe / 1 trait / 2 contour, 0)
+// Sortie 2 : (variante, classe d'angle ou secteur de contour, mode : 0 rampe / 1 trait / 2 contour,
+//            couverture « solide » : tout sauf lumières du ciel, nuages et pétales en vol → masque du ciel)
 export const STATE_FRAG = /* glsl */ `
 uniform sampler2D tData;
 uniform sampler2D tCat;
 uniform sampler2D tCat2;
+uniform sampler2D tCat3;
 uniform sampler2D tOriented;
 uniform sampler2D tExtra;
 uniform sampler2D tMoment;
@@ -105,12 +113,14 @@ uniform ivec2 uGrid;
 uniform float uLevels[${CATS}];
 uniform float uExpo[${CATS}];
 uniform float uHyst;
+uniform float uHystK[${CATS}];        // hystérésis par famille (multiplicateur)
 uniform float uHystAbs;
 uniform float uExposure;
 uniform float uGamma;
 uniform float uReset;
 uniform vec4 uPrioA;
 uniform vec4 uPrioB;
+uniform vec4 uPrioC;
 uniform float uOrientedCategory;
 uniform float uOrientedDominance;
 uniform float uOrientedMinCov;
@@ -118,12 +128,14 @@ uniform float uOrientedMinI;
 uniform float uOrientedCrowd;
 uniform vec4 uOccA; // catégories qui masquent une particule orientée (1) ou qu'elle recouvre (0, ex. le sol)
 uniform vec4 uOccB;
+uniform vec4 uOccC;
 uniform float uFamGlyph[${CATS * 4}]; // traits par famille [horizontal, \\, |, /] (indice d'atlas, -1 = rampe)
 uniform float uLineCov[${CATS}];      // un trait remplace la rampe sous cette couverture de la famille
 uniform float uLineMin;               // force minimale d'un trait
 uniform float uContour[${CONTOUR_GLYPHS}];
 uniform float uAerial;                // force de la perspective aérienne
 uniform float uHazeI;                 // intensité vers laquelle tend le lointain
+uniform float uDenoise;               // part d'une petite variation d'intensité gardée à chaque image (1 = aucun lissage)
 layout(location = 0) out highp vec4 oState;
 layout(location = 1) out highp vec4 oAux;
 layout(location = 2) out highp vec4 oState2;
@@ -134,6 +146,7 @@ void main() {
   vec4 d = texelFetch(tData, cell, 0);
   vec4 c = texelFetch(tCat, cell, 0);
   vec4 c2 = texelFetch(tCat2, cell, 0);
+  vec4 c3 = texelFetch(tCat3, cell, 0);
   vec4 o = texelFetch(tOriented, cell, 0);
   vec4 e = texelFetch(tExtra, cell, 0);
   vec4 m = texelFetch(tMoment, cell, 0);
@@ -145,13 +158,15 @@ void main() {
   // catégorie dominante (avec priorité), et on garde la précédente si elle reste proche
   vec4 sA = c * uPrioA;
   vec4 sB = c2 * uPrioB;
+  vec4 sC = c3 * uPrioC;
   sA[oc] += o.x * 0.7; // une particule teinte sa case même quand elle ne domine pas
   int cat = 0; float best = sA.x;
   for (int k = 1; k < 4; k++) if (sA[k] > best) { cat = k; best = sA[k]; }
   for (int k = 0; k < 4; k++) if (sB[k] > best) { cat = k + 4; best = sB[k]; }
+  for (int k = 0; k < 4; k++) if (sC[k] > best) { cat = k + 8; best = sC[k]; }
   int pc = int(prev.y + 0.5);
   if (hasPrev) {
-    float ps = pc < 4 ? sA[pc] : sB[pc - 4];
+    float ps = pc < 4 ? sA[pc] : (pc < 8 ? sB[pc - 4] : sC[pc - 8]);
     if (ps > 0.0 && ps >= best * 0.8) cat = pc;
   }
   // la case précédente était dessinée par la même famille (rampe, trait ou contour : pas un pétale)
@@ -161,6 +176,12 @@ void main() {
   float aer = clamp(e.w * uAerial, 0.0, 1.0);
   float I = clamp(pow(max(d.r * uExposure * uExpo[cat], 0.0), uGamma), 0.0, 1.0);
   I = mix(I, uHazeI, aer * 0.4);
+  // débruitage temporel : une petite variation d'une image à l'autre (sous-échantillons d'un rameau qui
+  // oscille d'un demi-pixel) est lissée ; un vrai changement (mouvement, lumière) passe tel quel
+  if (prevSame) {
+    float dI = I - prev.z;
+    I = mix(prev.z + dI * uDenoise, I, smoothstep(0.06, 0.16, abs(dI)));
+  }
 
   // palier : le glyphe dont l'encre (rangée, normalisée) est la plus proche de l'intensité ;
   // on ne quitte un palier que si l'on sort nettement de sa plage (hystérésis en unités d'encre)
@@ -177,7 +198,7 @@ void main() {
       float lo = p > 0 ? 0.5 * (inkAt(cat, p - 1) + ip) : -1.0;
       float hi = p < L - 1 ? 0.5 * (ip + inkAt(cat, p + 1)) : 2.0;
       float gap = (p > 0 ? ip - inkAt(cat, p - 1) : 0.0) + (p < L - 1 ? inkAt(cat, p + 1) - ip : 0.0);
-      float margin = max(uHyst * gap, uHystAbs);
+      float margin = max(uHyst * gap, uHystAbs) * uHystK[cat];
       if (I > lo - margin && I < hi + margin) lvl = p;
     }
   }
@@ -196,7 +217,7 @@ void main() {
   float glyph = -1.0;
   float bin = -1.0;
   float mode = 0.0; // 0 rampe, 1 trait, 2 contour (gardé d'une image à l'autre : hystérésis des bascules)
-  float famW = cat < 4 ? c[cat] : c2[cat - 4];
+  float famW = cat < 4 ? c[cat] : (cat < 8 ? c2[cat - 4] : c3[cat - 8]);
   bool wasLine = prevSame && prev2.z > 0.5 && prev2.z < 1.5;
   bool wasContour = prevSame && prev2.z > 1.5;
 
@@ -238,7 +259,7 @@ void main() {
 
   float ow = o.x;
   // ce qui masque la particule dans la case : catégories « occultantes », sans la particule elle-même
-  float occ = max(0.0, dot(c, uOccA) + dot(c2, uOccB) - ow * uOccA[oc]);
+  float occ = max(0.0, dot(c, uOccA) + dot(c2, uOccB) + dot(c3, uOccC) - ow * uOccA[oc]);
   if (ow > uOrientedMinCov && ow >= uOrientedDominance * occ) {
     // densité locale de particules orientées : on les atténue quand elles s'entassent
     float crowd = 0.0;
@@ -276,7 +297,9 @@ void main() {
 
   oState = vec4(float(lvl), float(cat), outI, glyph);
   oAux = vec4(d.y, d.a, d.a > 1e-4 ? d.z / d.a : 0.0, aer);
-  oState2 = vec4(variant, bin, mode, 0.0);
+  // couverture solide (masque du ciel) : sans les lumières du ciel (3), les nuages (8) ni les pétales en vol
+  float solid = clamp(d.a - c.w - c3.x - o.x, 0.0, 1.0);
+  oState2 = vec4(variant, bin, mode, solid);
 }`;
 
 // Couleur d'une case : deux teintes par catégorie mélangées par le ton, un plancher de luminosité,
@@ -292,14 +315,19 @@ uniform float uGain[${CATS}];
 uniform float uDim[${CATS}];
 uniform float uTintAmt[${CATS}];
 uniform vec3 uTint;
+uniform vec3 uTintShadow; // teinte des cases sombres (ombres) ; = uTint hors couchant
 uniform vec3 uHaze;
+// couleur de la brume : uniforme par défaut ; la passe finale la remplace par celle du ciel à ce pixel
+vec3 hazeNow = vec3(0.0);
 vec3 cellColor(int cat, float tone, float I, float aer) {
   vec3 base = mix(uCatA[cat], uCatB[cat], clamp(tone, 0.0, 1.0));
   vec3 col = base * mix(uDim[cat], 1.0, smoothstep(0.0, 0.7, I));
   col = mix(col, uCatL[cat], smoothstep(0.5, 1.0, I) * uLightAmt[cat]);
   col *= uGain[cat];
-  col = mix(col, col * uTint, uTintAmt[cat]);
-  return mix(col, uHaze, aer * 0.7);
+  // ombres et lumières teintées séparément (au couchant : ombres violettes, lumières dorées)
+  vec3 tint = mix(uTintShadow, uTint, smoothstep(0.15, 0.75, I));
+  col = mix(col, col * tint, uTintAmt[cat]);
+  return mix(col, hazeNow, aer * 0.7);
 }
 // pétale isolé : toujours rose franc (jamais assombri vers le gris), un peu plus sombre posé au sol
 vec3 petalColor(float tone, float I, bool lying) {
@@ -309,29 +337,39 @@ vec3 petalColor(float tone, float I, bool lying) {
 }
 bool isPetal(float w) { return w >= 0.0 && w < 99.0; }`;
 
-// Halo : source à la résolution des cases (couleur × intensité × poids de la famille)
+// Halo : source à la résolution des cases (couleur × intensité × poids de la famille).
+// Sortie 1 (même résolution, filtrage linéaire) : l'« air » de chaque case : (couverture solide,
+// solide × perspective aérienne, couverture des nuages, 0). Échantillonnée en bilinéaire par la passe
+// finale, elle donne des bords doux (jamais de blocs) au ciel, au voile de brume et aux rayons.
 export const GLOW_SRC_FRAG = /* glsl */ `
 uniform sampler2D tState;
+uniform sampler2D tState2;
 uniform sampler2D tAux;
 uniform float uGlowW[${CATS}];
 uniform float uFlashGlow;
+uniform float uPetalGlowBoost; // pétales dans la lumière (couchant) : halo renforcé
 ${PALETTE_GLSL}
 layout(location = 0) out highp vec4 oColor;
+layout(location = 1) out highp vec4 oAir;
 void main() {
+  hazeNow = uHaze;
   ivec2 c = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(tState, c, 0);
+  vec4 st2 = texelFetch(tState2, c, 0);
   vec4 aux = texelFetch(tAux, c, 0);
   int cat = int(st.y + 0.5);
   vec3 s = vec3(0.0);
-  if (isPetal(st.w)) s = petalColor(aux.x, st.z, st.w > 5.5) * 0.6 * uGlowW[0];
+  if (isPetal(st.w)) s = petalColor(aux.x, st.z, st.w > 5.5) * 0.6 * uGlowW[0] * (1.0 + uPetalGlowBoost);
   else if (st.x > 0.5 || st.w >= 99.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat];
   // éclat bref (éclosion au clic) : un halo rose qui s'ajoute puis s'éteint
   s += mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;
-  oColor = vec4(s, 1.0);
+  float solid = st2.w;
+  oColor = vec4(s, solid);
+  oAir = vec4(solid, solid * aux.w, (cat == 8 && st.x > 0.5) ? 1.0 : 0.0, 0.0);
 }`;
 
-// Flou séparable du halo, à pas exprimé en cases (uStep) : son rayon reste le même en pixels
-// quelle que soit la finesse de la grille (échantillonnage bilinéaire entre les cases).
+// Flou séparable du halo (et de son canal alpha : masque solide flouté), à pas exprimé en cases (uStep) :
+// son rayon reste le même en pixels quelle que soit la finesse de la grille (échantillonnage bilinéaire).
 export const GLOW_H_FRAG = /* glsl */ `
 uniform sampler2D tSrc;
 uniform ivec2 uGrid;
@@ -340,12 +378,12 @@ layout(location = 0) out highp vec4 oColor;
 void main() {
   vec2 px = vec2(1.0 / float(uGrid.x), 0.0) * uStep;
   vec2 uv = gl_FragCoord.xy / vec2(uGrid);
-  vec3 s = texture(tSrc, uv).rgb * 0.2;
-  s += (texture(tSrc, uv + px).rgb + texture(tSrc, uv - px).rgb) * 0.17;
-  s += (texture(tSrc, uv + 2.0 * px).rgb + texture(tSrc, uv - 2.0 * px).rgb) * 0.12;
-  s += (texture(tSrc, uv + 3.0 * px).rgb + texture(tSrc, uv - 3.0 * px).rgb) * 0.07;
-  s += (texture(tSrc, uv + 4.0 * px).rgb + texture(tSrc, uv - 4.0 * px).rgb) * 0.04;
-  oColor = vec4(s, 1.0);
+  vec4 s = texture(tSrc, uv) * 0.2;
+  s += (texture(tSrc, uv + px) + texture(tSrc, uv - px)) * 0.17;
+  s += (texture(tSrc, uv + 2.0 * px) + texture(tSrc, uv - 2.0 * px)) * 0.12;
+  s += (texture(tSrc, uv + 3.0 * px) + texture(tSrc, uv - 3.0 * px)) * 0.07;
+  s += (texture(tSrc, uv + 4.0 * px) + texture(tSrc, uv - 4.0 * px)) * 0.04;
+  oColor = s;
 }`;
 
 export const GLOW_V_FRAG = /* glsl */ `
@@ -356,11 +394,75 @@ layout(location = 0) out highp vec4 oColor;
 void main() {
   vec2 px = vec2(0.0, 1.0 / float(uGrid.y)) * uStep;
   vec2 uv = gl_FragCoord.xy / vec2(uGrid);
-  vec3 s = texture(tSrc, uv).rgb * 0.3;
-  s += (texture(tSrc, uv + px).rgb + texture(tSrc, uv - px).rgb) * 0.22;
-  s += (texture(tSrc, uv + 2.0 * px).rgb + texture(tSrc, uv - 2.0 * px).rgb) * 0.1;
-  s += (texture(tSrc, uv + 3.0 * px).rgb + texture(tSrc, uv - 3.0 * px).rgb) * 0.03;
-  oColor = vec4(s, 1.0);
+  vec4 s = texture(tSrc, uv) * 0.3;
+  s += (texture(tSrc, uv + px) + texture(tSrc, uv - px)) * 0.22;
+  s += (texture(tSrc, uv + 2.0 * px) + texture(tSrc, uv - 2.0 * px)) * 0.1;
+  s += (texture(tSrc, uv + 3.0 * px) + texture(tSrc, uv - 3.0 * px)) * 0.03;
+  oColor = s;
+}`;
+
+// Direction de vue d'un point de l'écran (uv 0–1), commune aux passes ciel et finale
+const VIEW_DIR_GLSL = /* glsl */ `
+uniform mat4 uInvVP;
+uniform vec3 uCamPos;
+vec3 viewDir(vec2 uv) {
+  vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+  return normalize(w.xyz / w.w - uCamPos);
+}`;
+
+// Fond par défaut (si la scène ne fournit pas de ciel) : fond uni + lueur basse à l'horizon côté astre
+export const DEFAULT_SKY_GLSL = /* glsl */ `
+uniform vec3 uBg;
+uniform vec3 uHzColor;
+uniform vec3 uHzDir;
+vec4 skyColor(vec3 dir) {
+  float el = dir.y;
+  float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
+  vec2 h = dir.xz / max(length(dir.xz), 1e-4);
+  vec2 s = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
+  float side = 0.3 + 0.7 * pow(0.5 + 0.5 * dot(h, s), 2.0);
+  return vec4(uBg + uHzColor * band * side, 0.0);
+}`;
+
+// Passe ciel : à 2× la résolution des cases, filtrage linéaire. La scène fournit
+// vec4 skyColor(vec3 dir) : rgb = couleur du ciel dans cette direction, a = éblouissement (proximité du soleil 0–1).
+export function skyFrag(skyGlsl) {
+  return /* glsl */ `
+${VIEW_DIR_GLSL}
+uniform vec2 uSkySize;
+${skyGlsl}
+layout(location = 0) out highp vec4 oColor;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSkySize;
+  oColor = skyColor(viewDir(uv));
+}`;
+}
+
+// Rayons crépusculaires : à la résolution des cases, on marche de chaque case vers la position du soleil
+// à l'écran en accumulant le ciel visible (1 − masque solide), avec décroissance. Derrière un relief,
+// l'accumulation baisse : des ombres en rayons partent des sommets, des faisceaux passent par les cols.
+export const RAYS_FRAG = /* glsl */ `
+uniform sampler2D tAir;
+uniform vec2 uSunUV;      // position du soleil à l'écran (peut être hors cadre)
+uniform float uAspect;    // largeur / hauteur de l'écran
+uniform ivec2 uGrid;
+layout(location = 0) out highp vec4 oColor;
+void main() {
+  vec2 uv = gl_FragCoord.xy / vec2(uGrid);
+  vec2 delta = (uSunUV - uv);
+  float dist = length(delta * vec2(uAspect, 1.0));
+  // pas limité : au-delà de ~0,8 écran, on n'accumule que le voisinage proche du soleil
+  vec2 stepUV = delta / 32.0;
+  vec2 p = uv;
+  float acc = 0.0, wsum = 0.0, w = 1.0;
+  for (int i = 0; i < 32; i++) {
+    p += stepUV;
+    float vis = (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) ? 1.0 : 1.0 - clamp(texture(tAir, p).r * 1.2, 0.0, 1.0);
+    acc += vis * w;
+    wsum += w;
+    w *= 0.955;
+  }
+  oColor = vec4(acc / wsum, dist, 0.0, 1.0);
 }`;
 
 // Table des rampes : texture (MAX_VARIANTS × CATS·MAX_LEVELS) ; R = indice du glyphe dans l'atlas,
@@ -386,12 +488,17 @@ float pickGlyph(vec4 st, vec4 st2) {
   return g;
 }`;
 
-// Passe finale : fond (avec lueur basse à l'horizon), halo additif, glyphes nets à la résolution de l'écran.
+// Passe finale : ciel (passe ciel, masqué par les solides), fond sombre derrière les solides,
+// voile de brume, rayons, halo additif, puis glyphes nets à la résolution de l'écran, avec
+// éblouissement près du soleil, liseré de contre-jour et pétales qui s'allument dans la lumière.
 export const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tState2;
 uniform sampler2D tAux;
 uniform sampler2D tGlow;
+uniform sampler2D tAir;
+uniform sampler2D tSky;
+uniform sampler2D tRays;
 uniform sampler2D tAtlas;
 uniform ivec2 uCellPx;
 uniform ivec2 uOffsetPx;
@@ -399,40 +506,76 @@ uniform ivec2 uGrid;
 uniform vec3 uBg;
 uniform float uGlow;
 uniform float uFlashGain;
-uniform mat4 uInvVP;
-uniform vec3 uCamPos;
-uniform vec3 uHzColor; // couleur (et force) de la lueur d'horizon
-uniform vec3 uHzDir;   // direction de l'astre qui l'allume
+uniform vec3 uHzColor;     // lueur d'horizon derrière les solides (atténuée)
+uniform vec3 uHzDir;
+uniform vec3 uVeilColor;   // voile de brume à l'horizon (couleur × force)
+uniform vec2 uVeil;        // élévation du centre de la bande (rad), demi-épaisseur (rad)
+uniform float uHazeSky;    // 0–1 : la brume prend la couleur du ciel à ce pixel
+uniform vec3 uRayColor;    // rayons crépusculaires (couleur × force)
+uniform vec2 uSunUV;
+uniform vec3 uGlare;       // éblouissement près du soleil (couleur × force)
+uniform vec3 uBacklight;   // liseré de contre-jour (couleur × force)
+uniform float uPetalSpark; // pétales qui s'allument dans la lumière
+${VIEW_DIR_GLSL}
 ${PALETTE_GLSL}
 ${GLYPH_PICK_GLSL}
 layout(location = 0) out highp vec4 oColor;
-vec3 background(vec2 uv) {
-  vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
-  vec3 dir = normalize(w.xyz / w.w - uCamPos);
-  float el = dir.y;
-  // bande basse : forte juste au-dessus de l'horizon, s'éteint vers le haut et sous l'horizon
-  float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
-  vec2 h = dir.xz / max(length(dir.xz), 1e-4);
-  vec2 s = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
-  float side = 0.3 + 0.7 * pow(0.5 + 0.5 * dot(h, s), 2.0);
-  return uBg + uHzColor * band * side;
-}
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy) - uOffsetPx;
   vec2 cellF = (vec2(px) + 0.5) / vec2(uCellPx);
-  vec2 uv = cellF / vec2(uGrid);
-  vec3 col = background(clamp(uv, 0.0, 1.0)) + texture(tGlow, uv).rgb * uGlow;
+  vec2 uv = clamp(cellF / vec2(uGrid), 0.0, 1.0);
+  vec3 dir = viewDir(uv);
+  vec4 sky = texture(tSky, uv);
+  vec4 air = texture(tAir, uv);
+  vec4 glow = texture(tGlow, uv);
+  // bord net (≈ une demi-case) : le masque bilinéaire est resserré, la silhouette reste celle des glyphes
+  float solid = smoothstep(0.25, 0.65, air.r);
+  float skyVis = 1.0 - solid;
+  // derrière les solides : fond sombre, avec un peu de la lueur d'horizon (comme avant la passe ciel)
+  float el = dir.y;
+  float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
+  vec2 hh = dir.xz / max(length(dir.xz), 1e-4);
+  vec2 hs = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
+  vec3 behind = uBg + uHzColor * band * (0.3 + 0.7 * pow(0.5 + 0.5 * dot(hh, hs), 2.0));
+  vec3 col = mix(behind, sky.rgb, skyVis);
+  // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs, plaine), jamais devant le proche
+  float veil = exp(-abs(el - uVeil.x) / max(uVeil.y, 1e-3));
+  vec3 veilCol = mix(uVeilColor, sky.rgb * length(uVeilColor) * 2.2, uHazeSky);
+  col += veilCol * veil * clamp(skyVis + air.g * 1.4, 0.0, 1.0);
+  // rayons crépusculaires : le ciel et l'air lointain s'éclairent en faisceaux
+  if (dot(uRayColor, uRayColor) > 0.0) {
+    vec4 r = texture(tRays, uv);
+    float fall = exp(-r.g * 2.2);
+    col += uRayColor * pow(r.r, 2.0) * fall * clamp(skyVis + air.g * 0.8, 0.0, 1.0);
+  }
+  col += glow.rgb * uGlow;
+  hazeNow = mix(uHaze, sky.rgb * 1.6, uHazeSky * 0.6);
   ivec2 size = uGrid * uCellPx;
   if (px.x >= 0 && px.y >= 0 && px.x < size.x && px.y < size.y) {
     ivec2 cell = px / uCellPx;
     ivec2 inPx = px - cell * uCellPx;
     vec4 st = texelFetch(tState, cell, 0);
-    float g = pickGlyph(st, texelFetch(tState2, cell, 0));
+    vec4 st2 = texelFetch(tState2, cell, 0);
+    float g = pickGlyph(st, st2);
     if (g >= 0.0) {
       float a = texelFetch(tAtlas, ivec2(int(g + 0.5) * uCellPx.x + inPx.x, inPx.y), 0).r;
       if (a > 0.0) {
         vec4 aux = texelFetch(tAux, cell, 0);
-        vec3 gc = isPetal(st.w) ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
+        bool petal = isPetal(st.w);
+        vec3 gc = petal ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
+        float glare = sky.a;
+        // éblouissement : près du soleil, les glyphes s'éclaircissent et blanchissent un peu
+        gc = mix(gc, gc * 1.25 + uGlare, glare);
+        if (petal) {
+          // un pétale qui traverse la lumière s'allume (doré-rose)
+          gc += uBacklight * uPetalSpark * glare * (0.5 + 0.5 * skyVis);
+        } else {
+          // liseré de contre-jour : une case solide au bord du ciel (masque flouté < 1) près du soleil
+          float edge = clamp((1.0 - glow.a) * 1.6, 0.0, 1.0) * st2.w;
+          float wrap = clamp(edge * glare * 1.5, 0.0, 1.0);
+          gc = mix(gc, uBacklight * (0.55 + 0.6 * lum(gc)) + gc * 0.35, wrap * step(0.001, dot(uBacklight, uBacklight)));
+        }
         col += a * gc * (1.0 + aux.z * uFlashGain);
       }
     }
@@ -441,7 +584,7 @@ void main() {
 }`;
 
 // Sonde de test : indice de glyphe (+1), catégorie, pétale (+1) par case, en octets lisibles.
-// uMode 1 : couleur réelle du glyphe (même calcul que la passe finale), pour vérifier les couleurs.
+// uMode 1 : couleur réelle du glyphe (même calcul que la passe finale, sans éblouissement), pour vérifier les couleurs.
 export const PROBE_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tState2;
@@ -451,6 +594,7 @@ ${PALETTE_GLSL}
 ${GLYPH_PICK_GLSL}
 layout(location = 0) out highp vec4 oColor;
 void main() {
+  hazeNow = uHaze;
   ivec2 cell = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(tState, cell, 0);
   float g = pickGlyph(st, texelFetch(tState2, cell, 0));

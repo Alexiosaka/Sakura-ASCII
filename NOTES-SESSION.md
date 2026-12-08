@@ -4,6 +4,58 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 (section suivante) refond le rendu ASCII : finesse de la grille, rampes, traits orientés, nuances,
 perspective atmosphérique. Les sections 1 à 6 décrivent l'état d'avant la session 4.
 
+## Session 4, phase 2 (8 décembre 2026) : en cours — à lire en premier pour reprendre
+
+Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).
+Demandes : A points ouverts, B tronc plus foncé (deux variantes montrées, le choix reste à l'utilisateur),
+C soleil diffus le jour (visible depuis la vue de départ), D couchant plus magique (nuages **en caractères**),
+E logo en icône d'onglet. Ces notes sont mises à jour à chaque commit d'étape.
+
+### Fait (commit « phase 2, étape 1 »)
+- **Mesures** (`tests/verify.mjs`) :
+  - `stability` : critère de clignotement remplacé. L'ancien comptait toute case qui change ≥ 8 fois en 2,5 s ; le
+    diagnostic a montré que la « case qui clignote » était une case de la couronne qui passe lentement de glyphe en
+    glyphe au vent (segments de 6 à 20 images, aucun retour rapide). Nouveau critère : 3 retours rapides A→B→A
+    (B tenu 1 ou 2 images) en 2,5 s ; l'ancien compte reste affiché pour info. Mesuré aussi au couchant et la nuit ;
+    le « ciel vide » ignore les étoiles (3) et les nuages (8), qui scintillent ou dérivent exprès.
+  - `stability-afk [jour,couchant,nuit]` (nouveau) : `afkMeasure` repris de `tools/finesse-shots.mjs`, avec un **pas de
+    rotation fixe par image** (`__sakura.afkFixedDt = 1/60`) : la lecture GPU ralentit la mesure à ~35 i/s, la caméra
+    sautait ~1,7 case par image au lieu de ~1 en vrai. Les points isolés qui glissent (étoiles calées sur la grille :
+    vide → point → vide en une image) sont comptés à part. Mesure (a) : bande lointaine vs image précédente décalée.
+    Seuils : total ≤ 6, tapis ≤ 8, roche ≤ 5.
+  - `perf` : p95 ≤ 17,5 ms en 1080p, au calme et sous pluie max, de jour et au couchant (rayons actifs).
+  - `palette` (nouveau) : p90 de la luminance du décor < p50 des fleurs (jour, nuit), couchant pour info.
+- `tests/compare.mjs` : vues 12 (soleil du jour aux jours 0,15/0,25/0,35/0,42 + face au soleil), 13 (couchant
+  0,46/0,50/0,52/0,545 + contre-jour), 14 (aube). `tools/iter-shots.mjs` : captures rapides + grille en texte (`.txt`).
+- **E logo** : `assets/favicon-32/64/180.png` en data URI via le gabarit (`@@ICON_32@@`…) et `build.mjs`
+  (contrôle signature PNG + dimensions IHDR ; `rel="icon"` 32 et 64, `apple-touch-icon` 180). HTML : 778 Ko.
+- **Moteur** (`src/ascii/`) : 12 familles (`CATS` 12, 6e sortie de scène `asciiCat3`, `asciiOutX3`) ; masque
+  « solide » dans `oState2.w` ; passe « air » (2e sortie du halo : solide, solide × aérien, nuages) ; **passe ciel**
+  (fonction `skyColor(dir)` fournie par la scène, 2× la résolution des cases, `setSky`) ; **rayons** (`RAYS_FRAG`, 32 pas,
+  `setRays`) ; passe finale : ciel masqué par les solides, fond sombre derrière eux, voile de brume (`setVeil`),
+  rayons, éblouissement / contre-jour / pétales qui s'allument (`setSunLight`), ombres teintées (`setTintShadow`),
+  brume prise dans le ciel (`hazeNow`) ; débruitage temporel des petites variations (`uDenoise` 0,45) ; hystérésis par
+  famille (`hystK`, tapis × 2).
+- **Étoiles, lucioles, lune calées sur la grille** (`snapToCell`, `sky.js`) : plus aucun fourmillement en rotation.
+  Étoiles plafonnées aux paliers légers. Lune : variantes tirées des mers.
+- **Tapis** (`ground.js`) : bruit à l'échelle de l'empreinte d'une case dans sa plus grande dimension (dérivées),
+  présence en fondu, intensité portée par la densité d'ensemble.
+- **Reliefs** (`landscape.js`, réécrit) : bandes de terrain polaires (360 × 18), ravines et contreforts, normales
+  CPU, éclairage, hachures le long de la pente, crête par élévation angulaire. **Réglage visuel pas fini** (rangées
+  de `: ;` et de `'` encore visibles).
+- **Ciel** (`sky.js`, réécrit) : nouvelle course du soleil (`SUN`, `sunCourse`) : lever derrière la caméra à droite,
+  culmination 50° à ~80° à gauche de la vue de départ, coucher à 22° à gauche (dans le champ) ; voile du jour,
+  dégradé du couchant, soleil bas surexposé (hautes lumières compressées), nuages en caractères (dôme, famille 8,
+  grain en azimut/hauteur à l'échelle d'une case), option nuages en pixels (`SKY.cloudsAsText: false`).
+- Réglages ajoutés en tête : `SKY { sun, sunset, rays, clouds, cloudsAsText }`, `RAMP_CLOUD`, couleurs `sunDay`,
+  `sunCore`, `sunsetLow/Mid/High`, `sunsetCloud`, `cloud`, `backlight`, `shadowDusk` ; `RAMP` sans lettres ;
+  `RAMP_HAZE` sans tirets. `loadConfig` accepte les booléens.
+
+### Reste à faire (ordre du plan)
+Réglage des reliefs (rangées), brins d'herbe (`grass.js`), tronc (deux variantes), soleil du jour plus lisible
+(mesure côté soleil / côté opposé), couchant (rayons visibles, contre-jour sur la couronne, transmission des fleurs),
+réglage de toutes les vues, captures avant/après, notes finales.
+
 ## Session 4 (7 décembre 2026) : refonte du rendu ASCII, avancement au point d'arrêt
 
 **État : phase 1 (prototype) terminée, en attente du choix de la finesse par défaut.** La phase 2

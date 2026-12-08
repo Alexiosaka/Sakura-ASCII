@@ -26,8 +26,9 @@ window.SAKURA_CONFIG = {
   RAMP_GRASS: [[" "], [","], ["'"], ["\""], ["!"], ["i"], ["|"], ["l"]],                      // herbe proche : brins qui s'allongent (pas de point : pas de pointillés)
   RAMP_PLAIN: [[" "], [".", ","], ["'", "`"], [":", ";"]],                                                   // plaine lointaine : semis léger, deux variantes par palier
   RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : matière minérale (variantes = grain de la roche)
-  RAMP_HAZE: [[" "], ["."], [".", "-"], ["-", "~"], ["~", "="]],                                                                   // brume au pied des reliefs
-  RAMP: [[" "], ["."], ["'"], [":"], ["+"], ["*"], ["o"], ["O"], ["0"], ["Q"], ["@"]],                              // lumières du ciel (lune, étoiles)
+  RAMP_HAZE: [[" "], ["."], [".", ","], ["'", ","]],   // brume au pied des reliefs : semis très léger (le voile lui-même est en lumière, sans glyphes)
+  RAMP: [[" "], ["."], ["'"], [":"], ["+"], ["*"], ["%"], ["#"], ["@"]], // lumières du ciel (lune, étoiles) : symboles seuls, sans lettres
+  RAMP_CLOUD: [[" "], [".", "`", ","], ["-", "'", "~"], ["~", "="]], // nuages fins : semis léger, glyphes à hauteurs variées (pas de rangées)
 
   // Traits orientés : direction tirée de la géométrie, dans CET ORDRE :
   //   [horizontal, diagonale descendante, vertical, diagonale montante]  ("\\" = UN seul caractère \)
@@ -66,6 +67,16 @@ window.SAKURA_CONFIG = {
     haze: "#4f5a74",                // brume : le lointain tend vers cette couleur (perspective aérienne)
     star: "#c3c8d4",                // étoiles et lucioles
     moon: "#e4e1d0",                // lune
+    // soleil et couchant (couleurs sourdes : le rose des fleurs reste l'accent)
+    sunDay: "#fff0d6",              // lueur du soleil le jour : un voile blanc chaud, jamais un disque
+    sunCore: "#ffd29a",             // cœur du soleil bas (surexposé, sans contour)
+    sunsetLow: "#e07a4f",           // couchant : orange cuivré à l'horizon…
+    sunsetMid: "#c0607f",           //   … rose ancien un peu plus haut…
+    sunsetHigh: "#4a3a74",          //   … violet sombre vers le haut et à l'opposé du soleil
+    sunsetCloud: "#ffad85",         // dessous des nuages éclairé par le soleil couchant
+    cloud: "#75728c",               // nuages à l'ombre (et de jour)
+    backlight: "#ffc06a",           // contre-jour doré : bords de la couronne, crêtes, pétales dans la lumière
+    shadowDusk: "#8f86c8",          // teinte des ombres au couchant (violette)
   },
   GLOW: 0.35,                       // force du halo additif (0 = aucun)
   // Luminosité du décor (sol, tronc, branches, paysage, lueur d'horizon) : 1 = réglage conseillé,
@@ -73,6 +84,14 @@ window.SAKURA_CONFIG = {
   DECOR_BRIGHTNESS: 1,
   LANDSCAPE: 1,                     // présence des collines et montagnes de fond (0 = aucune, 2 = marquées)
   AERIAL: 1,                        // perspective aérienne : plans lointains plus pâles, plus bleus, moins contrastés (0–2)
+  // Ciel : forces de 0 (aucun) à 2 (marqué), 1 = réglage conseillé
+  SKY: {
+    sun: 1,                         // lueur du soleil le jour (voile lumineux côté soleil, surexposition légère)
+    sunset: 1,                      // couchant : dégradé, soleil bas, contre-jour doré, ombres violettes
+    rays: 1,                        // rayons crépusculaires entre les reliefs
+    clouds: 1,                      // nuages fins (surtout au couchant)
+    cloudsAsText: true,             // true : nuages en caractères ; false : nuages lisses, en lumière (comparaison)
+  },
 
   // --- Rendu et fluidité ----------------------------------------------
   SUPERSAMPLE: 2,                   // échantillons par côté de case (1–4) : plus haut = plus doux, plus coûteux

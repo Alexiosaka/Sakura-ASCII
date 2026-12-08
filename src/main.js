@@ -40,8 +40,10 @@ const ascii = new AsciiRenderer(renderer, {
   lineHeight: cfg.LINE_HEIGHT,
   // catégories : 0 fleurs/pétales, 1 bois, 2 herbe proche, 3 lumières (lune, étoiles),
   //              4 roche (collines, montagnes), 5 tapis de pétales au sol, 6 plaine lointaine, 7 brume
+  //              8 nuages (9–11 en réserve)
   ramps: [cfg.RAMP_BLOSSOM, cfg.RAMP_WOOD, cfg.RAMP_GRASS, cfg.RAMP, cfg.RAMP_ROCK,
-    [[' '], cfg.PETAL_GROUND_GLYPHS.slice(0, 2), cfg.PETAL_GROUND_GLYPHS.slice(2, 4)], cfg.RAMP_PLAIN, cfg.RAMP_HAZE],
+    [[' '], cfg.PETAL_GROUND_GLYPHS.slice(0, 2), cfg.PETAL_GROUND_GLYPHS.slice(2, 4)], cfg.RAMP_PLAIN, cfg.RAMP_HAZE,
+    cfg.RAMP_CLOUD, [[' '], ['.']], [[' '], ['.']], [[' '], ['.']]],
   // traits orientés par famille, et couverture de la case sous laquelle ils remplacent la rampe
   // (bois : rameaux fins et bords du tronc ; herbe et roche : partout où la scène en demande)
   familyGlyphs: [null, cfg.WOOD_GLYPHS, cfg.GRASS_GLYPHS, null, cfg.RIDGE_GLYPHS, null, null, null],
@@ -58,18 +60,20 @@ const ascii = new AsciiRenderer(renderer, {
     haze: C.haze,
     // [ombre ou ton A, ton B, lumière]
     categories: [[C.blossom, C.blossomDeep, C.blossomLight], [C.wood, C.woodBark, C.woodLight], [C.grass, C.grassTip],
-      [C.star, C.moon], [C.rock, C.rockFar], [C.blossom, C.blossomDeep], [C.plain, C.grassTip], [C.haze, C.rockFar]],
+      [C.star, C.moon], [C.rock, C.rockFar], [C.blossom, C.blossomDeep], [C.plain, C.grassTip], [C.haze, C.rockFar],
+      [C.cloud, C.sunsetCloud, C.sunsetCloud], [C.star, C.star], [C.star, C.star], [C.star, C.star]],
   },
-  priority: [1.5, 1, 0.75, 1.3, 0.5, 0.95, 0.7, 0.55],
+  priority: [1.5, 1, 0.75, 1.3, 0.5, 0.95, 0.7, 0.55, 0.9],
   // le rose est protégé de la teinte du jour/nuit ; le décor la prend franchement
-  tintAmount: [0.15, 0.85, 0.85, 0, 1, 0.15, 0.9, 1],
-  gain: [1, decorGain(0.95), decorGain(1.0), 1, decorGain(0.9), 0.86, decorGain(0.9), decorGain(0.9)],
-  dim: [0.5, decorDim(0.5), decorDim(0.5), 0.55, decorDim(0.6), 0.72, decorDim(0.55), decorDim(0.6)],
-  lightAmount: [0.35, 0.45, 0, 0, 0, 0.3, 0, 0],
-  catExposure: [1, 1.3 * DB, 1.1 * DB, 1, 1, 1, 1, 1],
-  glowWeight: [1, 0.22, 0.12, 1, 0, 0.45, 0, 0],
+  tintAmount: [0.15, 0.85, 0.85, 0, 1, 0.15, 0.9, 1, 0.5],
+  gain: [1, decorGain(0.95), decorGain(1.0), 1, decorGain(0.9), 0.86, decorGain(0.9), decorGain(0.9), decorGain(0.8)],
+  dim: [0.5, decorDim(0.5), decorDim(0.5), 0.55, decorDim(0.6), 0.72, decorDim(0.55), decorDim(0.6), decorDim(0.6)],
+  lightAmount: [0.35, 0.45, 0, 0, 0, 0.3, 0, 0, 0.3],
+  catExposure: [1, 1.3 * DB, 1.1 * DB, 1, 1, 1, 1, 1, 1],
+  glowWeight: [1, 0.22, 0.12, 1, 0, 0.45, 0, 0, 0.3],
+  hystK: [1, 1, 1, 1, 1, 2, 1, 1, 1.5], // tapis de pétales : deux paliers proches, marge doublée
   orientedCategory: 0,
-  occluders: [1, 1, 0, 1, 0, 0, 0, 0], // un pétale passe devant l'herbe, le tapis et le paysage, pas devant le bois ni les fleurs
+  occluders: [1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], // un pétale passe devant l'herbe, le tapis, le paysage et les nuages, pas devant le bois ni les fleurs
   gamma: 1,
 });
 const hazeBase = hexToVec3(C.haze);
@@ -105,6 +109,7 @@ const ground = createGround(U, { decor: DB });
 scene.add(ground.mesh);
 const sky = createSky(U, cfg);
 scene.add(sky.group);
+ascii.setSky(sky.skyGlsl, sky.skyUniforms);
 const landscape = createLandscape(U, { strength: cfg.LANDSCAPE, decor: DB });
 scene.add(landscape.group);
 
@@ -267,12 +272,19 @@ function applyCycles() {
   const b = cycles.bloomState();
   U.uThin.value = b.thin;
   U.uBudness.value = b.budness;
-  const s = sky.update(cycles.day);
+  // les nuages dérivent avec le temps de la scène (figés si le mouvement est réduit)
+  const s = sky.update(cycles.day, reducedMotion ? 0 : U.uTime.value);
   ascii.setBackground(s.bg);
   ascii.setTint(s.tint);
+  ascii.setTintShadow(s.tintShadow);
   ascii.setHorizon(s.glow, s.glowDir);
+  // voile de brume : bande basse centrée sur le pied des reliefs (≈ −3°), en lumière, sans glyphes
+  ascii.setVeil(s.veil, -0.055, 0.035, s.veilSky);
+  ascii.setRays(s.sunDir, s.rays);
+  ascii.setSunLight(s.glare, s.backlight, s.petalSpark, s.petalGlow);
   ascii.setGlow(cfg.GLOW * (1 + 0.5 * s.night));
   landscape.setSkyLight(s.skyLight);
+  landscape.setDaylight(s.daylight);
   // brume : suit la lumière du ciel (plus sombre la nuit) et la teinte de l'éclairage
   ascii.setHaze(hazeNow.copy(hazeBase).multiply(s.tint).multiplyScalar(0.5 + 0.5 * s.skyLight));
   ground.setSkyLight(s.skyLight);
@@ -298,6 +310,7 @@ const afk = {
   idle: 0,
   manual: false,
   speed: 0,                 // degrés par seconde, courant
+  fixedDt: 0,               // tests : pas de rotation fixe par image (1/60 = mesure comme à 60 i/s, quelle que soit la machine)
 };
 const afkButton = document.getElementById('afk');
 function setManualAfk(on) {
@@ -332,7 +345,7 @@ function updateAfk(dt) {
   const tau = goal > afk.speed ? 1.1 : 0.25; // démarrage (~3 s) plus doux que l'arrêt (~1 s)
   afk.speed += (goal - afk.speed) * (1 - Math.exp(-dt / tau));
   if (afk.speed < 0.05 && goal === 0) { afk.speed = 0; return; } // 0,05 °/s : imperceptible
-  orbitTmp.copy(camera.position).sub(controls.target).applyAxisAngle(Y_AXIS, afk.speed * DEG * dt);
+  orbitTmp.copy(camera.position).sub(controls.target).applyAxisAngle(Y_AXIS, afk.speed * DEG * (afk.fixedDt || dt));
   camera.position.copy(controls.target).add(orbitTmp);
 }
 
@@ -451,6 +464,8 @@ window.__sakura = {
   set afk(v) { afk.allowed = !!v; if (!v) { setManualAfk(false); afk.speed = 0; } },
   get afkState() { return { allowed: afk.allowed, auto: afk.auto, manual: afk.manual, idle: +afk.idle.toFixed(2), speed: +afk.speed.toFixed(3) }; },
   setManualAfk,
+  /** tests : pas de rotation AFK fixe par image, en secondes (0 = temps réel) */
+  set afkFixedDt(v) { afk.fixedDt = v; },
   hud,
   /** délai d'inactivité avant la rotation automatique (tests) */
   set afkSeconds(v) { cfg.AFK_SECONDS = v; afk.auto = v > 0 && !reducedMotion; },
@@ -493,6 +508,15 @@ window.__sakura = {
   pointer,
   U,
   readCells: () => ascii.readCells(),
+  /** azimut de caméra (degrés) qui regarde vers le soleil, au moment courant du cycle */
+  sunCameraAz: () => sky.sunCameraAz(cycles.day),
+  /** position à l'écran (px CSS) de la direction du soleil (peut être hors cadre) */
+  sunScreen() {
+    const d = sky.update(cycles.day, U.uTime.value).sunDir;
+    return this.screenOf(camera.position.x + d.x * 1000, camera.position.y + d.y * 1000, camera.position.z + d.z * 1000);
+  },
+  /** grille + couleur réelle de chaque glyphe (test « palette ») */
+  readCellsColor: () => ascii.readCells(true),
   /**
    * Contrôle des pétales par la COULEUR : chaque case dessinée par un pétale (en vol ou posé)
    * doit être rose (rouge nettement au-dessus du vert, bleu entre les deux).
@@ -510,4 +534,12 @@ window.__sakura = {
     return { petal, wrong, bad };
   },
   get grown() { return tree.grown; },
+  /** sonde de performance (tools/perf-probe.mjs) : coupe ou rétablit un élément */
+  debug: {
+    nuages: (on) => { sky.group.children[3].visible = on && cfg.SKY.clouds > 0 && cfg.SKY.cloudsAsText; },
+    reliefs: (on) => { landscape.group.visible = on; },
+    sol: (on) => { ground.mesh.visible = on; },
+    ciel: (on) => { ascii.skipSky = !on; },
+    arbre: (on) => { tree.group ? (tree.group.visible = on) : null; },
+  },
 };
