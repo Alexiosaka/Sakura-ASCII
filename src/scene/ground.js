@@ -41,6 +41,22 @@ float cellNoise(vec2 q, float fp, float salt) {
   float n1 = vnoise(q / (s0 * 2.0) + (l0 + 1.0) * 17.3 + salt);
   return mix(n0, n1, t);
 }
+// même bruit, étiré le long du rayon issu de l'arbre (la caméra tourne autour de lui : ce rayon suit à peu près la
+// ligne de vue). En vue rasante, une case couvre au sol bien plus en profondeur qu'en largeur : sans étirement, le
+// bruit ferait moins d'une case de haut à l'écran et crépiterait en rotation. Ancré dans le monde (pas de caméra).
+float cellNoiseR(vec2 q, float fp, float salt) {
+  float L = log2(max(fp, 0.02) / 0.04);
+  float l0 = floor(L), t = L - l0;
+  float s0 = 0.04 * exp2(l0) * 1.5;
+  float r = length(q);
+  float k = mix(1.5, 4.5, smoothstep(6.0, 30.0, r));
+  float th = atan(q.y, q.x), th2 = atan(-q.y, -q.x);
+  float seam = smoothstep(2.6, 3.0, abs(th)); // deux jeux d'angles fondus : aucune couture
+  vec2 a = vec2(r / k, th * r), b = vec2(r / k, th2 * r + 31.0);
+  float n0 = mix(vnoise(a / s0 + l0 * 17.3 + salt), vnoise(b / s0 + l0 * 17.3 + salt), seam);
+  float n1 = mix(vnoise(a / (s0 * 2.0) + (l0 + 1.0) * 17.3 + salt), vnoise(b / (s0 * 2.0) + (l0 + 1.0) * 17.3 + salt), seam);
+  return mix(n0, n1, t);
+}
 void main() {
   vec2 q = vW.xz;
   float r = length(q);
@@ -67,14 +83,14 @@ void main() {
   // d'une case : un semis de brins dont la hauteur suit les plaques (≈ 1,2 m) et les vagues du vent,
   // de plus en plus clairsemé, qui va jusqu'au pied des collines (aucune bande vide sous l'horizon).
   float tuft = vnoise(q * 0.85 + 3.1) * 0.6 + vnoise(q * 2.3 + 9.4) * 0.4;
-  float blade = cellNoise(q, fp, 0.0);
+  float blade = cellNoiseR(q, fp, 0.0);
   float lush = smoothstep(0.2, 0.8, vnoise(q * 0.16 + 21.0));   // zones plus ou moins fournies (≈ 6 m)
 
   // premier plan : les touffes sont de vrais brins (grass.js) ; le sol ne garde que l'herbe rase entre eux
   vec2 tf = vec2(0.0);
   float Ituft = 0.0;
   // herbe rase entre les touffes : brins courts isolés (bruit plus fin qu'une case : pas de traînées)
-  float rase = smoothstep(0.58, 0.64, cellNoise(q, fp * 0.6, 13.0) + 0.08 * lush);
+  float rase = smoothstep(0.58, 0.64, cellNoiseR(q, fp * 0.6, 13.0) + 0.08 * lush);
   float Inear = max(Ituft, (0.3 + 0.06 * sway) * rase);
 
   // lointain
@@ -105,7 +121,7 @@ void main() {
   I *= mix(0.55, 1.0, smoothstep(0.2, 0.9, rad)); // pied de l'arbre plus sombre
 
   // pointes ocre : là où les brins sont hauts, et dans le creux des vagues
-  float tip = cellNoise(q, fp, 41.0);
+  float tip = cellNoiseR(q, fp, 41.0);
   float tone = smoothstep(0.56, 0.82, tip * 0.6 + mix(tuft, tf.y, nearW) * 0.4 + 0.15 * sway);
 
   // brins couchés par le vent : inclinaison à l'écran (le vent vu de côté penche les brins)
@@ -113,7 +129,7 @@ void main() {
   float side = dot(vec3(uBreezeDir.x, 0.0, uBreezeDir.y), camRight);
   float lean = clamp(sway * 1.3 * side + e * 0.6 * dot(gd, camRight), -1.2, 1.2);
   float leanW = smoothstep(0.35, 0.55, abs(lean)) * smoothstep(0.3, 0.6, tf.x) * nearW;
-  float grassPat = smoothstep(0.3, 0.7, cellNoise(q, fp * 3.0, 77.0)); // variantes à ~3 cases : stables en rotation
+  float grassPat = smoothstep(0.3, 0.7, cellNoiseR(q, fp * 3.0, 77.0)); // variantes à ~3 cases : stables en rotation
 
   // plaine lointaine : une matière à part, semis doux et chaud. Son motif est étiré le long du rayon
   // issu de l'arbre (ancré dans le monde, pas lié à la caméra) : vu de la vue de départ, il compense

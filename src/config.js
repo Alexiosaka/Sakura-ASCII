@@ -97,7 +97,8 @@ window.SAKURA_CONFIG = {
   // --- Rendu et fluidité ----------------------------------------------
   SUPERSAMPLE: 2,                   // échantillons par côté de case (1–4) : plus haut = plus doux, plus coûteux
                                     //   (2 avec la grille fine : chaque échantillon garde la taille qu'il avait en 12 px × 3)
-  HYSTERESIS: 0.2,                  // marge avant qu'une case change de palier (0–0.49) : plus haut = plus stable
+  HYSTERESIS: 0.35,                 // marge avant qu'une case change de palier (0–0.49) : plus haut = plus stable
+                                    // (la marge suit le contenu de la scène : elle ne colle plus la texture à l'écran)
   FPS: 60,                          // images par seconde visées (30 = comme la référence)
 
   // --- Arbre, fleurs, pétales -----------------------------------------

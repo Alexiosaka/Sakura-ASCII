@@ -52,7 +52,11 @@ export function hexToVec3(hex, out = new THREE.Vector3()) {
 }
 
 function makeTarget(w, h, { count = 1, type = THREE.HalfFloatType, filter = THREE.NearestFilter, depth = false } = {}) {
+  // profondeur lisible (reprojection, sondes de test) : texture plutôt que simple tampon
+  const depthTexture = depth ? new THREE.DepthTexture(w, h, THREE.UnsignedIntType) : null;
+  if (depthTexture) depthTexture.minFilter = depthTexture.magFilter = THREE.NearestFilter;
   return new THREE.WebGLRenderTarget(w, h, {
+    depthTexture,
     count,
     type,
     format: THREE.RGBAFormat,
@@ -88,7 +92,10 @@ export class AsciiRenderer {
       supersample: 3, hysteresis: 0.2, hystAbs: 0.03, glow: 0.35, exposure: 1, gamma: 1,
       fontWeight: 'normal', aerial: 1, hazeI: 0.16, inkGamma: 0.5, inkMix: 0.6, lineMin: 0.45,
       orientedCategory: 0, orientedDominance: 0.55, orientedMinCov: 0.06, orientedCrowd: 1.6, orientedMinI: 0.2,
-      flashGlow: 1.4, flashGain: 0.6, denoise: 0.45,
+      flashGlow: 1.4, flashGain: 0.6, denoise: 0.3,
+      // stabilisation (mémoire qui suit la scène) : maintien de famille, hystérésis de variante (0,5 = aucune),
+      // de trait (multiplicateur) et de contour ; écart relatif de profondeur toléré pour garder le lien
+      famKeep: 0.7, flowerKeep: 0.1, varKeep: 1.2, lineHystK: 2, contourHyst: 0.08, linkTol: 0.2,
       ...o,
     };
     const O = this.o;
@@ -136,14 +143,22 @@ export class AsciiRenderer {
     const levels = { value: new Array(CATS).fill(2) };
     const v4 = (a, i) => new THREE.Vector4(a[i], a[i + 1], a[i + 2], a[i + 3]);
 
+    // profondeur par case (passe d'état, sondes) : cibles de la scène à la résolution des sous-échantillons
+    this.depthUniforms = {
+      tDepth: { value: null }, tSCat: { value: null }, tSCat2: { value: null }, tSCat3: { value: null },
+      uSS: { value: 2 }, uNear: { value: 0.1 }, uFar: { value: 260 },
+    };
     this.down = new Pass(DOWNSAMPLE_FRAG, {
       tData: { value: null }, tCat: { value: null }, tOriented: { value: null }, tCat2: { value: null }, tExtra: { value: null }, tCat3: { value: null },
       uSS: { value: 3 }, uSrcSize: { value: [1, 1] },
     });
     this.state = new Pass(STATE_FRAG, {
       tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tCat3: { value: null }, tOriented: { value: null },
-      tExtra: { value: null }, tMoment: { value: null }, tPrev: { value: null }, tPrev2: { value: null },
+      tExtra: { value: null }, tMoment: { value: null }, tPrev: { value: null }, tPrev2: { value: null }, tPrev3: { value: null },
       tRamp: { value: this.rampTex },
+      uCamWorld: { value: new THREE.Matrix4() }, uProjK: { value: new THREE.Vector2(1, 1) },
+      uPrevView: { value: new THREE.Matrix4() }, uPrevProj: { value: new THREE.Matrix4() },
+      uLinkTol: { value: O.linkTol },
       uGrid: gridI, uLevels: levels, uExpo: { value: O.catExposure.slice() },
       uHyst: { value: O.hysteresis }, uHystAbs: { value: O.hystAbs }, uHystK: { value: O.hystK.slice() },
       uExposure: { value: O.exposure }, uGamma: { value: O.gamma }, uReset: { value: 1 },
@@ -162,6 +177,9 @@ export class AsciiRenderer {
       uAerial: { value: O.aerial },
       uHazeI: { value: O.hazeI },
       uDenoise: { value: O.denoise },
+      uFamKeep: { value: O.famKeep }, uFlowerKeep: { value: O.flowerKeep }, uVarKeep: { value: O.varKeep },
+      uLineHystK: { value: O.lineHystK }, uContourHyst: { value: O.contourHyst },
+      ...this.depthUniforms,
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
       tState: { value: null }, tState2: { value: null }, tAux: { value: null },
@@ -187,7 +205,11 @@ export class AsciiRenderer {
     this.rayColor = new THREE.Vector3();
     const cu = this.composite.uniforms;
     this.setSky(DEFAULT_SKY_GLSL, { uBg: cu.uBg, uHzColor: cu.uHzColor, uHzDir: cu.uHzDir });
-    this.probe = new Pass(PROBE_FRAG, { tState: { value: null }, tState2: { value: null }, tAux: { value: null }, uMode: { value: 0 }, ...glyphU, ...palette });
+    this.probe = new Pass(PROBE_FRAG, {
+      tState: { value: null }, tState2: { value: null }, tAux: { value: null }, uMode: { value: 0 },
+      tCellCat: { value: null }, tCellCat2: { value: null }, tCellCat3: { value: null }, tState3: { value: null },
+      ...glyphU, ...palette, ...this.depthUniforms,
+    });
 
     this.setPalette(O.palette);
   }
@@ -216,6 +238,26 @@ export class AsciiRenderer {
   setHaze(v) { this.paletteUniforms.uHaze.value.copy(v); }
 
   setGlow(g) { this.composite.uniforms.uGlow.value = g; }
+
+  /**
+   * Stabilisation dans le temps (diagnostic) : { denoise, hyst, hystAbs, hystK (nombre ou tableau), famKeep,
+   * flowerKeep, varKeep, lineHystK, contourHyst }. Sans argument : valeurs de départ.
+   */
+  setStab(v = null) {
+    const u = this.state.uniforms, O = this.o;
+    const d = v || {};
+    u.uDenoise.value = d.denoise ?? O.denoise;
+    u.uHyst.value = d.hyst ?? O.hysteresis;
+    u.uHystAbs.value = d.hystAbs ?? O.hystAbs;
+    const k = d.hystK ?? O.hystK;
+    u.uHystK.value = Array.isArray(k) ? k.slice() : new Array(CATS).fill(k);
+    u.uFamKeep.value = d.famKeep ?? O.famKeep;
+    u.uFlowerKeep.value = d.flowerKeep ?? O.flowerKeep;
+    u.uVarKeep.value = d.varKeep ?? O.varKeep;
+    u.uLineHystK.value = d.lineHystK ?? O.lineHystK;
+    u.uContourHyst.value = d.contourHyst ?? O.contourHyst;
+    u.uLinkTol.value = d.linkTol ?? O.linkTol;
+  }
 
   /**
    * Ciel fourni par la scène : GLSL qui définit vec4 skyColor(vec3 dir) (rgb couleur, a éblouissement 0–1)
@@ -359,8 +401,8 @@ export class AsciiRenderer {
     for (const t of this._targets()) t?.dispose();
     this.sceneRT = makeTarget(cols * ss, rows * ss, { count: 6, depth: true });
     this.cellRT = makeTarget(cols, rows, { count: 7 });
-    this.stateA = makeTarget(cols, rows, { count: 3 });
-    this.stateB = makeTarget(cols, rows, { count: 3 });
+    this.stateA = makeTarget(cols, rows, { count: 4 });
+    this.stateB = makeTarget(cols, rows, { count: 4 });
     this.glowS = makeTarget(cols, rows, { count: 2, filter: THREE.LinearFilter }); // halo + « air »
     this.glowA = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.glowB = makeTarget(cols, rows, { filter: THREE.LinearFilter });
@@ -369,6 +411,10 @@ export class AsciiRenderer {
     this.raysRT = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.down.uniforms.uSS.value = ss;
     this.down.uniforms.uSrcSize.value = [cols * ss, rows * ss];
+    const du = this.depthUniforms;
+    du.tDepth.value = this.sceneRT.depthTexture;
+    du.tSCat.value = this.sceneRT.textures[1]; du.tSCat2.value = this.sceneRT.textures[3]; du.tSCat3.value = this.sceneRT.textures[5];
+    du.uSS.value = ss;
     this.reset = true;
   }
 
@@ -386,6 +432,8 @@ export class AsciiRenderer {
     r.autoClear = false;
     r.render(scene, camera);
     r.autoClear = autoClear;
+    this.depthUniforms.uNear.value = camera.near;
+    this.depthUniforms.uFar.value = camera.far;
 
     // 2. moyenne par case
     const d = this.down.uniforms;
@@ -399,8 +447,13 @@ export class AsciiRenderer {
     s.tData.value = ct[0]; s.tCat.value = ct[1]; s.tOriented.value = ct[2]; s.tCat2.value = ct[3]; s.tExtra.value = ct[4]; s.tMoment.value = ct[5]; s.tCat3.value = ct[6];
     s.tPrev.value = this.stateA.textures[0];
     s.tPrev2.value = this.stateA.textures[2];
+    s.tPrev3.value = this.stateA.textures[3];
     s.uReset.value = this.reset ? 1 : 0;
+    s.uCamWorld.value.copy(camera.matrixWorld);
+    s.uProjK.value.set(camera.projectionMatrix.elements[0], camera.projectionMatrix.elements[5]);
     this.state.render(r, this.stateB);
+    s.uPrevView.value.copy(camera.matrixWorldInverse);
+    s.uPrevProj.value.copy(camera.projectionMatrix);
     [this.stateA, this.stateB] = [this.stateB, this.stateA];
     this.reset = false;
 
@@ -453,25 +506,55 @@ export class AsciiRenderer {
    * { cols, rows, glyph: Uint8Array (indice+1, 0 = vide), cat, oriented: Uint8Array (glyphe de pétale+1, 0 = aucun), chars }
    */
   readCells(withColor = false) {
-    const read = (mode) => {
-      const u = this.probe.uniforms;
-      u.tState.value = this.stateA.textures[0];
-      u.tAux.value = this.stateA.textures[1];
-      u.tState2.value = this.stateA.textures[2];
-      u.uMode.value = mode;
-      this.probe.render(this.renderer, this.probeRT);
-      const buf = new Uint8Array(this.cols * this.rows * 4);
-      this.renderer.readRenderTargetPixels(this.probeRT, 0, 0, this.cols, this.rows, buf);
-      this.renderer.setRenderTarget(null);
-      return buf;
-    };
-    const buf = read(0);
+    const buf = this._probeRead(0);
     const n = this.cols * this.rows;
     const glyph = new Uint8Array(n), cat = new Uint8Array(n), oriented = new Uint8Array(n);
     for (let i = 0; i < n; i++) { glyph[i] = buf[i * 4]; cat[i] = buf[i * 4 + 1]; oriented[i] = buf[i * 4 + 2]; }
     // couleur réelle du glyphe de chaque case (RVB 0–255, avant halo), si demandée
-    const color = withColor ? read(1) : null;
+    const color = withColor ? this._probeRead(1) : null;
     return { cols: this.cols, rows: this.rows, glyph, cat, oriented, color, chars: this.atlas.chars };
+  }
+
+  _probeRead(mode) {
+    const u = this.probe.uniforms;
+    u.tState.value = this.stateA.textures[0];
+    u.tAux.value = this.stateA.textures[1];
+    u.tState2.value = this.stateA.textures[2];
+    u.tState3.value = this.stateA.textures[3];
+    const ct = this.cellRT.textures;
+    u.tCellCat.value = ct[1]; u.tCellCat2.value = ct[3]; u.tCellCat3.value = ct[6];
+    u.uMode.value = mode;
+    this.probe.render(this.renderer, this.probeRT);
+    const buf = new Uint8Array(this.cols * this.rows * 4);
+    this.renderer.readRenderTargetPixels(this.probeRT, 0, 0, this.cols, this.rows, buf);
+    this.renderer.setRenderTarget(null);
+    return buf;
+  }
+
+  /** Tests : profondeur linéaire (m) de la famille affichée de chaque case, -1 pour le ciel. */
+  readDepthCells() {
+    const b = this._probeRead(2);
+    const n = this.cols * this.rows, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const cm = b[i * 4] + b[i * 4 + 1] * 256 + b[i * 4 + 2] * 65536;
+      out[i] = cm ? cm / 100 : -1;
+    }
+    return out;
+  }
+
+  /** Tests : couverture brute (0–1, avant tout maintien) des fleurs et de la famille affichée, et source de la mémoire, par case. */
+  readCoverCells() {
+    const b = this._probeRead(3);
+    const n = this.cols * this.rows, flower = new Float32Array(n), own = new Float32Array(n);
+    const linked = new Uint8Array(n), source = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      flower[i] = b[i * 4] / 255; own[i] = b[i * 4 + 1] / 255;
+      const lx = b[i * 4 + 2], ly = b[i * 4 + 3];
+      linked[i] = lx ? 1 : 0;
+      // case source (indice dans l'image précédente) de la mémoire de cette case, -1 = décision neuve
+      source[i] = lx ? i + (lx - 9) + (ly - 9) * this.cols : -1;
+    }
+    return { flower, own, linked, source };
   }
 
   dispose() {

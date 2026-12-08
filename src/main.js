@@ -396,6 +396,7 @@ function autoQuality(frameMsNow, dt) {
 // ---- boucle -----------------------------------------------------------------------
 let frozen = false;
 let lastFrame = 0;
+const frameWaiters = [];
 const frameMs = 1000 / cfg.FPS;
 const stats = { frameMs: 0, cpuMs: 0, frames: 0 };
 
@@ -450,6 +451,8 @@ function frame(now) {
     U.uBacklit.value = Math.max(0, -(cx * L.x + cz * L.z) / (lh * ch));
   }
   ascii.render(scene, camera);
+  // tests : attentes « image suivante », résolues juste après le rendu (tampon de dessin encore intact)
+  if (frameWaiters.length) { const w = frameWaiters.splice(0); w.forEach((f) => f()); }
   stats.cpuMs = performance.now() - t0;
   hud.frame(now);
   autoQuality(stats.frameMs, dt);
@@ -513,6 +516,14 @@ window.__sakura = {
   pointer,
   U,
   readCells: () => ascii.readCells(),
+  /** tests : promesse résolue juste après le rendu de l'image suivante (capture exacte, matrices de cette image) */
+  nextFrame: () => new Promise((res) => frameWaiters.push(res)),
+  /** tests : matrices de la caméra de la dernière image (tableaux colonne par colonne) */
+  camMatrices: () => ({ P: camera.projectionMatrix.elements.slice(), W: camera.matrixWorld.elements.slice(), V: camera.matrixWorldInverse.elements.slice() }),
+  /** tests : profondeur (m) de la famille affichée par case, -1 = ciel */
+  readDepthCells: () => ascii.readDepthCells(),
+  /** tests : couverture brute des fleurs et de la famille affichée par case */
+  readCoverCells: () => ascii.readCoverCells(),
   /** azimut de caméra (degrés) qui regarde vers le soleil, au moment courant du cycle */
   sunCameraAz: () => sky.sunCameraAz(cycles.day),
   /** position à l'écran (px CSS) de la direction du soleil (peut être hors cadre) */
@@ -545,6 +556,8 @@ window.__sakura = {
     reliefs: (on) => { landscape.group.visible = on; },
     sol: (on) => { ground.mesh.visible = on; },
     ciel: (on) => { ascii.skipSky = !on; },
+    /** diagnostic de la stabilisation : { denoise, hyst, hystK, famKeep, flowerKeep, varKeep, lineHystK, contourHyst } ; null = départ */
+    stab: (v) => ascii.setStab(v),
     arbre: (on) => { tree.group ? (tree.group.visible = on) : null; },
   },
 };

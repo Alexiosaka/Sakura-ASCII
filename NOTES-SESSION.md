@@ -4,7 +4,76 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
 Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
-## Session 4, phase 2 (8 décembre 2026) : terminée — à lire en premier
+## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe — à lire en premier
+
+Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-e988-contexte-projet-linear-dawn.md`.
+Retours utilisateur (`shots/retours-utilisateur/`) : (1) « vitre de douche » : en rotation, la plaine, des plaques de
+la couronne et le tronc gardent les mêmes caractères à l'écran ; (2) rectangle sombre derrière chaque case de la
+couronne sur le ciel de jour ; (3) tapis au couchant au-dessus de son seuil.
+
+### Cause de la vitre de douche (mesurée)
+Toute la mémoire d'une image à l'autre (débruitage, hystérésis de palier, maintien de famille, variantes, traits,
+contour) était lue **à la même case de l'écran**. Une texture peu contrastée qui défile ne sortait jamais de la bande
+d'hystérésis : elle restait collée à l'écran, et la mesure d'allers-retours case par case le récompensait.
+Glissement S par bande (jour, `verify.mjs slide --stab`) en coupant un stabilisateur à la fois :
+
+| coupé | plaine | sol | couronne | tronc | allers-retours écran |
+|---|---|---|---|---|---|
+| rien (avant) | −0,43 | −0,23 | 0,14 | −0,04 | 2,7 |
+| débruitage | −0,40 | −0,17 | 0,17 | 0,01 | 3,5 |
+| hystérésis de palier | −0,05 | 0,20 | 0,38 | 0,09 | 46,9 |
+| maintien de famille | −0,42 | −0,23 | 0,23 | 0,13 | 5,1 |
+| variante, trait, contour | −0,35 | −0,15 | 0,16 | −0,01 | 24,7 |
+| tout | 0,00 | 0,26 | 0,41 | 0,21 | 162 |
+
+L'hystérésis de palier colle le plus, et la couper fait fourmiller. Même sans aucune mémoire, la plaine restait à 0 :
+le bruit du sol, choisi à l'échelle de la **largeur** d'une case au sol, fait moins d'une case de haut en vue rasante
+et crépite (2 sous-échantillons par case).
+
+### Fait (commit « session 5, étape 2 »)
+- **Mémoire qui suit la scène** (`STATE_FRAG`) : profondeur de la famille dominante de la case (`cellDepth`, même
+  empreinte que la moyenne par case, bordure comprise) → position `p` dans l'image précédente (`reproject`, matrices
+  courante et précédente). Champ de décalage sous-case φ (4e sortie d'état, `oState3`), **lisse** : interpolé en `p`,
+  source unique `q = arrondi(p − φ)` ; toute une région se décale d'un nombre entier de cases au même moment, et un
+  mouvement lent avance quand même. Tous les « précédent » (débruitage, palier, famille, variante, trait, contour) sont
+  lus à `q`.
+- **Rejet de l'historique** : lien gardé seulement si la famille de `q` est présente dans la case (dominante, ou
+  ≥ 70 % de la meilleure, ou fleurs > 10 %) **et** si la profondeur mémorisée tombe dans la plage des profondeurs de
+  cette famille dans la case (vue de la caméra précédente) ± 20 % (`linkTol`). Sinon décision neuve, sans maintien.
+- **Jamais de glyphe sans contenu** : couverture de la famille < 0,02 → case vide (sinon l'hystérésis gardait un
+  palier de fleurs sur une case vide : « traînée »).
+- Forces : `HYSTERESIS` 0,2 → 0,35 (réglage lisible), débruitage 0,45 → 0,3, hystérésis de variante 0,8 → 1,2, de
+  trait × 2 (`AsciiRenderer` : `varKeep`, `lineHystK`, `linkTol`, `famKeep`, `flowerKeep`, `contourHyst`).
+  Renforcer la mémoire ne colle plus : plaine 0,40 → 0,52 en passant de 0,2 à 0,35.
+- **Sol** (`ground.js`, `cellNoiseR`) : semis, herbe rase, pointes et variantes en bruit étiré le long du rayon issu
+  de l'arbre (× 1,5 → 4,5), ancré dans le monde, comme la plaine.
+- Essayés et retirés : source choisie case par case au plus près (champ φ qui diverge entre voisines : suites de
+  glyphes de longueur ±1, bords qui grouillent) ; source choisie par concordance d'état (retard, la plaine recolle :
+  0,51 → 0,27) ; mémoire de trait chez la case voisine (traits qui s'étalent : tronc 3,8 → 15).
+- **Mesures** (`verify.mjs slide`, alias `stability-afk`) : glissement par bande de profondeur (proche < 12 m, sol
+  12-22, plaine 22-40, lointain ≥ 40, couronne, tronc ; seulement les cases dont le mouvement attendu ≥ 2 cases, seuil
+  S ≥ 0,3 sur ≥ 1000 cases informatives) ; allers-retours **sur trajectoire** (indépendants du shader : profondeur +
+  matrices, A→B→A compté si B n'existe pas dans le 3×3 de la case à l'image t), seuils inchangés (6 ; tapis 8, roche 5,
+  herbe 8), par seconde **simulée** (60 images) ; traînée (0 case de fleurs sans fleur) ; pour information,
+  allers-retours case d'écran par case d'écran (session 4) et le long de la source choisie par le rendu.
+  `--stab '{…}'` force la stabilisation (diagnostic, tous les modes), `--calm` coupe la brise.
+- `tools/rotation-diff.mjs` : deux images à 0,1 s d'écart en rotation (AFK à pas fixe, souris réelle), différence
+  amplifiée. `shots/session5/diff-avant/`, `diff-apres/`. Accès de test : `__sakura.nextFrame()`, `camMatrices()`,
+  `readDepthCells()`, `readCoverCells()` (couverture brute + source de la mémoire), `debug.stab()`.
+
+### Mesures étape 2 (1600×900, Edge headless, UHD 630, sur secteur)
+| | jour | couchant | nuit |
+|---|---|---|---|
+| glissement plaine avant → après | −0,43 → 0,51 | −0,68 → 0,33 | −0,76 → 0,21 (échec) |
+| glissement sol avant → après | −0,23 → 0,44 | −0,52 → 0,41 | −0,54 → 0,44 |
+| allers-retours sur trajectoire avant → après (seuil 6) | 9,0 → 6,7 | — → 5,0 | 4,5 → 5,5 à 9,7 selon le passage |
+| dont herbe (seuil 8) | 15,6 → 8,7 | — → 10,9 | 16,0 → 13 à 17 |
+| allers-retours case par case (info ; la texture passe vraiment) | 2,7 → 88 | 2,6 → 79 | 3,1 → 57 |
+| caméra fixe : cases qui clignotent | 0 | 0 | 0 (3 passages) |
+| traînée | 0 | 0 | 0 |
+| tapis (seuil 8) | 0,8 | 0,3 | 4,8 |
+
+## Session 4, phase 2 (8 décembre 2026) : terminée
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).
 Demandes : A points ouverts, B tronc plus foncé (deux variantes montrées, le choix reste à l'utilisateur),

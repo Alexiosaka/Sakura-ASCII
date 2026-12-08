@@ -92,6 +92,53 @@ void main() {
   oCat3 = c3;
 }`;
 
+// Profondeur d'une case pour une famille : moyenne de la profondeur linéaire (distance le long de l'axe de vue)
+// des sous-échantillons où cette famille pèse le plus ; repli : le sous-échantillon couvert le plus proche ;
+// -1 si la case ne montre que le ciel (profondeur vide).
+export const CELL_DEPTH_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform sampler2D tSCat;
+uniform sampler2D tSCat2;
+uniform sampler2D tSCat3;
+uniform int uSS;
+uniform float uNear;
+uniform float uFar;
+float linDepth(float z) { float n = 2.0 * z - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - n * (uFar - uNear)); }
+float famWeight(ivec2 q, int fam) {
+  vec4 v = fam < 4 ? texelFetch(tSCat, q, 0) : (fam < 8 ? texelFetch(tSCat2, q, 0) : texelFetch(tSCat3, q, 0));
+  return v[fam - (fam / 4) * 4];
+}
+// dRange (sortie) : profondeurs min et max des sous-échantillons retenus (couronne : fleurs à plusieurs mètres d'écart)
+vec2 dRange = vec2(0.0);
+float cellDepth(ivec2 cell, int fam) {
+  float wMax = 0.0, nearest = 1e9;
+  ivec2 hi = textureSize(tDepth, 0) - 1;
+  // même empreinte que la moyenne par case (passe 1) : la case et une bordure d'un sous-échantillon chez ses voisines
+  for (int j = -1; j <= 4; j++) { if (j > uSS) break;
+    for (int i = -1; i <= 4; i++) { if (i > uSS) break;
+      ivec2 q = clamp(cell * uSS + ivec2(i, j), ivec2(0), hi);
+      float z = texelFetch(tDepth, q, 0).r;
+      if (z < 0.99999) nearest = min(nearest, linDepth(z));
+      wMax = max(wMax, famWeight(q, fam));
+    }
+  }
+  if (wMax < 1e-3) { dRange = vec2(nearest); return nearest < 1e8 ? nearest : -1.0; }
+  float sum = 0.0, n = 0.0;
+  dRange = vec2(1e9, 0.0);
+  for (int j = -1; j <= 4; j++) { if (j > uSS) break;
+    for (int i = -1; i <= 4; i++) { if (i > uSS) break;
+      ivec2 q = clamp(cell * uSS + ivec2(i, j), ivec2(0), hi);
+      float z = texelFetch(tDepth, q, 0).r;
+      if (z < 0.99999 && famWeight(q, fam) >= 0.5 * wMax) {
+        float lz = linDepth(z);
+        sum += lz; n += 1.0; dRange = vec2(min(dRange.x, lz), max(dRange.y, lz));
+      }
+    }
+  }
+  if (n < 0.5) dRange = vec2(nearest);
+  return n > 0.0 ? sum / n : (nearest < 1e8 ? nearest : -1.0);
+}`;
+
 // Passe 2 : catégorie dominante, palier de sa rampe (choisi par l'encre mesurée des glyphes,
 // avec hystérésis), trait orienté ou contour, variante ancrée dans la scène, pétales.
 // Sortie 0 : (palier, catégorie, intensité, glyphe spécial : -1 aucun, 0–9 pétale, 100 + n glyphe n de l'atlas)
@@ -108,8 +155,15 @@ uniform sampler2D tExtra;
 uniform sampler2D tMoment;
 uniform sampler2D tPrev;
 uniform sampler2D tPrev2;
+uniform sampler2D tPrev3;
 uniform sampler2D tRamp;
 uniform ivec2 uGrid;
+// reprojection : la mémoire d'une image à l'autre suit le contenu de la scène, pas la case de l'écran
+uniform mat4 uCamWorld;               // caméra courante (monde ← vue)
+uniform vec2 uProjK;                  // projection courante : éléments [0] et [5]
+uniform mat4 uPrevView;               // caméra de l'image précédente
+uniform mat4 uPrevProj;
+uniform float uLinkTol;               // écart relatif de profondeur toléré pour garder le lien
 uniform float uLevels[${CATS}];
 uniform float uExpo[${CATS}];
 uniform float uHyst;
@@ -137,10 +191,27 @@ uniform float uContour[${CONTOUR_GLYPHS}];
 uniform float uAerial;                // force de la perspective aérienne
 uniform float uHazeI;                 // intensité vers laquelle tend le lointain
 uniform float uDenoise;               // part d'une petite variation d'intensité gardée à chaque image (1 = aucun lissage)
+uniform float uFamKeep;               // la famille précédente est gardée tant qu'elle vaut cette part de la meilleure
+uniform float uFlowerKeep;            // une case de fleurs le reste tant que sa couverture de fleurs dépasse ce seuil
+uniform float uVarKeep;               // hystérésis de variante (0,5 = aucune)
+uniform float uLineHystK;             // multiplicateur des hystérésis de trait (force, couverture, angle)
+uniform float uContourHyst;           // hystérésis du contour de la couronne
 layout(location = 0) out highp vec4 oState;
 layout(location = 1) out highp vec4 oAux;
 layout(location = 2) out highp vec4 oState2;
+layout(location = 3) out highp vec4 oState3;
 ${HASH_GLSL}
+${CELL_DEPTH_GLSL}
+// position dans l'image précédente (en cases, centres entiers) et profondeur attendue vue de la caméra précédente,
+// du point vu dans cette case à la profondeur d (d < 0 : ciel, direction seule) ; w = 0 si hors champ
+vec4 reproject(ivec2 cell, float d) {
+  vec2 ndc = (vec2(cell) + 0.5) / vec2(uGrid) * 2.0 - 1.0;
+  vec4 v = d > 0.0 ? vec4(ndc * d / uProjK, -d, 1.0) : vec4(ndc / uProjK, -1.0, 0.0);
+  vec4 pv = uPrevView * (uCamWorld * v);
+  vec4 pc = uPrevProj * pv;
+  if (pc.w <= 1e-5) return vec4(0.0);
+  return vec4((pc.xy / pc.w * 0.5 + 0.5) * vec2(uGrid) - 0.5, -pv.z, 1.0);
+}
 float inkAt(int cat, int l) { return texelFetch(tRamp, ivec2(0, cat * ${MAX_LEVELS} + l), 0).b; }
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -151,9 +222,6 @@ void main() {
   vec4 o = texelFetch(tOriented, cell, 0);
   vec4 e = texelFetch(tExtra, cell, 0);
   vec4 m = texelFetch(tMoment, cell, 0);
-  vec4 prev = texelFetch(tPrev, cell, 0);
-  vec4 prev2 = texelFetch(tPrev2, cell, 0);
-  bool hasPrev = uReset < 0.5;
   int oc = int(uOrientedCategory + 0.5);
 
   // catégorie dominante (avec priorité), et on garde la précédente si elle reste proche
@@ -165,11 +233,54 @@ void main() {
   for (int k = 1; k < 4; k++) if (sA[k] > best) { cat = k; best = sA[k]; }
   for (int k = 0; k < 4; k++) if (sB[k] > best) { cat = k + 4; best = sB[k]; }
   for (int k = 0; k < 4; k++) if (sC[k] > best) { cat = k + 8; best = sC[k]; }
-  int pc = int(prev.y + 0.5);
+  int rawCat = cat;
+
+  // ---- mémoire : l'état de l'image précédente là où se trouvait le contenu de cette case ----
+  // La profondeur de la famille dominante brute donne la position p de ce contenu dans l'image précédente.
+  // Le décalage sous-case φ (contenu suivi − centre de case) est un champ lisse : interpolé en p, il donne une
+  // source unique q = arrondi(p − φ) ; toute une région se décale ainsi d'un nombre entier de cases au même moment
+  // (aucune case dupliquée ni sautée), et un mouvement lent finit quand même par avancer.
+  float dRaw = cellDepth(cell, rawCat);
+  vec2 rangeRaw = dRange;
+  vec4 rp = reproject(cell, dRaw);
+  bool hasPrev = uReset < 0.5 && rp.w > 0.5;
+  ivec2 qPrev = cell;
+  vec2 phi = vec2(0.0);
   if (hasPrev) {
+    vec2 fl = floor(rp.xy), fr = rp.xy - fl;
+    ivec2 q0 = ivec2(fl);
+    vec2 pb = vec2(0.0);
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+      ivec2 qq = clamp(q0 + ivec2(i, j), ivec2(0), uGrid - 1);
+      float w = (i == 0 ? 1.0 - fr.x : fr.x) * (j == 0 ? 1.0 - fr.y : fr.y);
+      pb += w * texelFetch(tPrev3, qq, 0).xy;
+    }
+    vec2 geo = rp.xy - pb;            // position du contenu suivi (centres de case entiers)
+    vec2 src = floor(geo + 0.5);
+    phi = src + pb - rp.xy;
+    qPrev = ivec2(src);
+    hasPrev = qPrev.x >= 0 && qPrev.y >= 0 && qPrev.x < uGrid.x && qPrev.y < uGrid.y;
+  }
+  vec4 prev = texelFetch(tPrev, qPrev, 0);
+  vec4 prev2 = texelFetch(tPrev2, qPrev, 0);
+  vec4 prev3 = texelFetch(tPrev3, qPrev, 0);
+  int pc = int(prev.y + 0.5);
+  float dShow = dRaw;
+  if (hasPrev) {
+    // rejet de l'historique : même contenu seulement si même famille (ou famille encore bien présente)
+    // ET profondeur concordante ; sinon décision neuve, sans maintien ni hystérésis hérités
     float ps = pc < 4 ? sA[pc] : (pc < 8 ? sB[pc - 4] : sC[pc - 8]);
-    // une case de fleurs le reste tant qu'il y reste un peu de fleur (bord de la couronne qui se balance au vent)
-    if (ps > 0.0 && (ps >= best * 0.7 || (pc == 0 && c.x > 0.1))) cat = pc;
+    // (la famille doit être présente dans la case : une case vide a la famille 0 par défaut, sans aucune fleur)
+    bool famOk = ps > 0.0 && (pc == rawCat || ps >= best * uFamKeep || (pc == 0 && c.x > uFlowerKeep));
+    // profondeur mémorisée comparée à la PLAGE des profondeurs de la famille dans la case (vue de la caméra
+    // précédente), élargie de la tolérance : une case de couronne mêle des fleurs à plusieurs mètres d'écart
+    float dq = prev3.z, dHere = dRaw, zp = rp.z;
+    vec2 rg = rangeRaw;
+    if (famOk && pc != rawCat) { dHere = cellDepth(cell, pc); rg = dRange; zp = reproject(cell, dHere).z; }
+    vec2 rgp = rg + (zp - dHere);
+    bool depthOk = dHere < 0.0 ? dq < 0.0 : (dq > 0.0 && dq >= rgp.x * (1.0 - uLinkTol) && dq <= rgp.y * (1.0 + uLinkTol));
+    hasPrev = famOk && depthOk;
+    if (hasPrev) { cat = pc; dShow = dHere; }
   }
   // la case précédente était dessinée par la même famille (rampe, trait ou contour : pas un pétale)
   bool prevSame = hasPrev && pc == cat && (prev.w < 0.0 || prev.w >= 99.0);
@@ -204,6 +315,9 @@ void main() {
       if (I > lo - margin && I < hi + margin) lvl = p;
     }
   }
+  // jamais de glyphe sans contenu : la mémoire ne garde pas un palier quand la famille a quitté la case
+  float famW = cat < 4 ? c[cat] : (cat < 8 ? c2[cat - 4] : c3[cat - 8]);
+  if (famW < 0.02) lvl = 0;
 
   // variante du palier : tirée du motif ancré dans la scène (elle glisse avec elle), avec hystérésis
   int row = cat * ${MAX_LEVELS} + lvl;
@@ -212,27 +326,26 @@ void main() {
   float variant = min(floor(pv), max(nv - 1.0, 0.0));
   if (prevSame && int(prev.x + 0.5) == lvl) {
     float q = prev2.x;
-    if (q < nv && abs(pv - (q + 0.5)) < 0.8) variant = q;
+    if (q < nv && abs(pv - (q + 0.5)) < uVarKeep) variant = q;
   }
 
   float outI = I;
   float glyph = -1.0;
   float bin = -1.0;
   float mode = 0.0; // 0 rampe, 1 trait, 2 contour (gardé d'une image à l'autre : hystérésis des bascules)
-  float famW = cat < 4 ? c[cat] : (cat < 8 ? c2[cat - 4] : c3[cat - 8]);
   bool wasLine = prevSame && prev2.z > 0.5 && prev2.z < 1.5;
   bool wasContour = prevSame && prev2.z > 1.5;
 
   // trait orienté (bois fin, brins d'herbe penchés, crêtes et hachures) : direction donnée par la scène
   float strength = length(e.xy) / max(famW, 1e-3);
   float lineMin = uLineMin * uLineMinK[cat];
-  if (lvl > 0 && strength > lineMin - (wasLine ? 0.15 * uLineMinK[cat] : 0.0) && famW < uLineCov[cat] + (wasLine ? 0.2 : 0.0)) {
+  if (lvl > 0 && strength > lineMin - (wasLine ? 0.15 * uLineHystK * uLineMinK[cat] : 0.0) && famW < uLineCov[cat] + (wasLine ? 0.2 * uLineHystK : 0.0)) {
     float t = 2.0 * atan(e.y, e.x) / 3.14159265; // -2..2 ; 0 = horizontal, 1 = montante, ±2 = horizontal
     float b = mod(floor(t + 0.5), 4.0);          // 0 horizontal, 1 montante, 2 verticale, 3 descendante
     float pb = prev2.y;
     if (wasLine && pb >= 0.0) {
       float dd = abs(mod(t - pb + 2.0, 4.0) - 2.0);
-      if (dd < 0.7) b = pb;
+      if (dd < 0.5 + 0.2 * uLineHystK) b = pb;
     }
     int gi = b < 0.5 ? 0 : (b < 1.5 ? 3 : (b < 2.5 ? 2 : 1));
     float g = uFamGlyph[cat * 4 + gi];
@@ -240,7 +353,7 @@ void main() {
   }
 
   // contour de la couronne : case à moitié couverte de fleurs, au bord extérieur
-  float hc = wasContour ? 0.08 : 0.0;
+  float hc = wasContour ? uContourHyst : 0.0;
   // seulement sur la silhouette extérieure (case en partie vide : ciel), jamais dans les creux entre grappes
   if (cat == 0 && glyph < 0.0 && uContour[0] >= 0.0 && c.x > 0.12 - hc && c.x < 0.8 + hc && d.a < 0.8 + hc && lvl > 0) {
     vec2 mm = m.xy / max(c.x, 1e-3);
@@ -252,7 +365,7 @@ void main() {
         float sec = (90.0 - phi) / 45.0;
         float k = mod(floor(sec + 0.5), 8.0);
         // secteur précédent gardé tant qu'on n'en sort pas nettement
-        if (wasContour && prev2.y >= 0.0 && abs(mod(sec - prev2.y + 4.0, 8.0) - 4.0) < 0.75) k = prev2.y;
+        if (wasContour && prev2.y >= 0.0 && abs(mod(sec - prev2.y + 4.0, 8.0) - 4.0) < 0.5 + 0.25 * uContourHyst / 0.08) k = prev2.y;
         glyph = 100.0 + uContour[int(k)];
         bin = k;
         mode = 2.0;
@@ -303,6 +416,10 @@ void main() {
   // couverture solide (masque du ciel) : sans les lumières du ciel (3), les nuages (8) ni les pétales en vol
   float solid = clamp(d.a - c.w - c3.x - o.x, 0.0, 1.0);
   oState2 = vec4(variant, bin, mode, solid);
+  // champ de décalage sous-case (gardé même sans lien), profondeur de la famille affichée, et source de la mémoire :
+  // 0 = décision neuve, sinon 1 + (dx + 8) + 17 (dy + 8) avec (dx, dy) = case source − case (sondes de test)
+  ivec2 dq = clamp(qPrev - cell, ivec2(-8), ivec2(8));
+  oState3 = vec4(phi, dShow, hasPrev ? 1.0 + float(dq.x + 8) + 17.0 * float(dq.y + 8) : 0.0);
 }`;
 
 // Couleur d'une case : deux teintes par catégorie mélangées par le ton, un plancher de luminosité,
@@ -601,19 +718,43 @@ void main() {
 
 // Sonde de test : indice de glyphe (+1), catégorie, pétale (+1) par case, en octets lisibles.
 // uMode 1 : couleur réelle du glyphe (même calcul que la passe finale, sans éblouissement), pour vérifier les couleurs.
+// uMode 2 : profondeur linéaire de la famille affichée, en cm sur 24 bits (0 = ciel).
+// uMode 3 : couverture brute (moyenne par case, avant tout maintien) des fleurs et de la famille affichée,
+//          et case source de la mémoire dans l'image précédente (dx + 9, dy + 9 ; 0 = décision neuve).
 export const PROBE_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tState2;
 uniform sampler2D tAux;
+uniform sampler2D tCellCat;
+uniform sampler2D tCellCat2;
+uniform sampler2D tCellCat3;
+uniform sampler2D tState3;
 uniform int uMode;
 ${PALETTE_GLSL}
 ${GLYPH_PICK_GLSL}
+${CELL_DEPTH_GLSL}
 layout(location = 0) out highp vec4 oColor;
 void main() {
   hazeNow = uHaze;
   ivec2 cell = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(tState, cell, 0);
   float g = pickGlyph(st, texelFetch(tState2, cell, 0));
+  int fam = int(st.y + 0.5);
+  if (uMode == 2) {
+    float d = cellDepth(cell, fam);
+    float cm = d < 0.0 ? 0.0 : clamp(floor(d * 100.0 + 0.5), 1.0, 16777215.0);
+    float b2 = floor(cm / 65536.0), r = cm - b2 * 65536.0, b1 = floor(r / 256.0), b0 = r - b1 * 256.0;
+    oColor = vec4(b0, b1, b2, 255.0) / 255.0;
+    return;
+  }
+  if (uMode == 3) {
+    vec4 c = texelFetch(tCellCat, cell, 0), c2 = texelFetch(tCellCat2, cell, 0), c3 = texelFetch(tCellCat3, cell, 0);
+    float w = fam < 4 ? c[fam] : (fam < 8 ? c2[fam - 4] : c3[fam - 8]);
+    float link = texelFetch(tState3, cell, 0).w;
+    float lx = link > 0.5 ? mod(link - 1.0, 17.0) + 1.0 : 0.0, ly = link > 0.5 ? floor((link - 1.0) / 17.0) + 1.0 : 0.0;
+    oColor = vec4(clamp(c.x, 0.0, 1.0), clamp(w, 0.0, 1.0), lx / 255.0, ly / 255.0);
+    return;
+  }
   if (uMode == 1) {
     vec4 aux = texelFetch(tAux, cell, 0);
     vec3 gc = g < 0.0 ? vec3(0.0) : isPetal(st.w) ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);

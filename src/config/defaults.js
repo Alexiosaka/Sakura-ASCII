@@ -55,7 +55,7 @@ export const DEFAULTS = {
   AERIAL: 1,
   SKY: { sun: 1, sunset: 1, rays: 1, clouds: 1, cloudsAsText: true },
   SUPERSAMPLE: 2,
-  HYSTERESIS: 0.2,
+  HYSTERESIS: 0.35,
   FPS: 60,
   FLOWER_DENSITY: 1,
   MAX_PETALS: 2500,

@@ -3,7 +3,8 @@
 //
 //   node tests/verify.mjs smoke            chargement en file:// : console, réseau, pousse, captures
 //   node tests/verify.mjs seeds [n]        vignettes de n graines tirées au hasard (défaut 12)
-//   node tests/verify.mjs stability-afk [jour,couchant,nuit]  stabilité en rotation AFK
+//   node tests/verify.mjs slide [jour,couchant,nuit] [--stab json] [--seconds n]   rotation AFK : glissement par
+//        bande de profondeur, allers-retours (trajectoire et écran), traînée (alias : stability-afk)
 //   node tests/verify.mjs palette          le rose reste le plus lumineux (jour, nuit)
 //   node tests/verify.mjs portrait         cadrage en 1280×720 et 1920×1080 (site pour PC uniquement)
 //   options : --http (sert via http://127.0.0.1:4173 au lieu de file://), --headed
@@ -43,6 +44,8 @@ async function open(browser, { seed, width = 1600, height = 900, reducedMotion =
   await page.waitForFunction(() => window.__sakura && __sakura.stats.state !== 'generating', null, { timeout: 30000 });
   // pas de rotation AFK pendant les mesures (elle démarrerait après 30 s sans souris)
   await page.evaluate(() => { __sakura.afk = false; });
+  // diagnostic : réglage de stabilisation forcé pour toute la session (--stab '{"…":…}')
+  if (args.includes('--stab')) await page.evaluate((v) => __sakura.debug.stab(v), JSON.parse(args[args.indexOf('--stab') + 1]));
   return { ctx, page, log };
 }
 
@@ -418,23 +421,43 @@ try {
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     console.log(`     GPU : ${await page.evaluate(() => __sakura.gpu)}`);
     await ctx.close();
-  } else if (mode === 'stability-afk') {
-    // Stabilité en rotation AFK (10 °/s) : (b) allers-retours A→B→A en ≤ 3 images, pondérés par l'écart d'encre,
-    // pour 1000 cases encrées, par famille ; (a) bande lointaine (haut de l'image) comparée à l'image
-    // précédente décalée du meilleur nombre entier de colonnes : ce qui ne fait que glisser ne compte pas.
+  } else if (mode === 'stability-afk' || mode === 'slide') {
+    // Rotation AFK à pas fixe (10 °/s, 1/60 s par image) : la texture doit glisser avec la scène, sans fourmiller.
+    //  - glissement par bande de profondeur : chaque case de l'image t-6, reprojetée par sa profondeur et les deux
+    //    matrices de caméra, doit mieux correspondre à l'image t décalée qu'à l'image t non décalée (vitre de douche) ;
+    //  - allers-retours A→B→A en ≤ 3 images, case d'écran par case d'écran (mesure de la session 4), pondérés par
+    //    l'écart d'encre, pour 1000 cases encrées et par seconde SIMULÉE (60 images, indépendant de la vitesse de
+    //    mesure). Seule, elle récompense une case qui ne change jamais, et compte comme défaut le simple passage
+    //    d'un trait fin qui glisse : pour information ;
+    //  - allers-retours sur trajectoire (critère, indépendant du shader) : le point de la scène vu dans une case est
+    //    suivi en arrière par sa profondeur et les matrices de caméra (case la plus proche aux images t-1, t-2,
+    //    t-3). A→B→A compte seulement si le B de l'image du milieu n'existe nulle part dans le voisinage 3×3 de la
+    //    case à l'image t : un point qui avance d'une fraction de case tombe tantôt dans une case, tantôt dans sa
+    //    voisine, et l'arrondi ramasserait sinon un motif voisin (faux aller-retour). Le vrai clignotement d'une case
+    //    dans un aplat, lui, est compté ;
+    //  - allers-retours le long du contenu suivi par le rendu (case source de sa mémoire) : pour information
+    //    seulement, le rendu choisissant sa source par concordance, ce chiffre se flatte lui-même.
+    //  - traînée : aucune case de fleurs là où la couronne n'est plus.
+    // Option --stab '{"denoise":1,…}' : stabilisation forcée (diagnostic).
     const { page, ctx, log } = await open(browser, { seed: 'sakura', width: 1600, height: 900 });
     await grow(page);
     await page.evaluate(() => { __sakura.view(20, 78); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
     await page.waitForTimeout(2500);
     const LIMITS = { total: 6.0, tapis: 8, roche: 5, herbe: 8 };
+    const SLIDE_MIN = 0.3;
     const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
+    const stab = args.includes('--stab') ? JSON.parse(args[args.indexOf('--stab') + 1]) : null;
+    const seconds = args.includes('--seconds') ? +args[args.indexOf('--seconds') + 1] : 10;
+    const calm = args.includes('--calm'); // diagnostic : sans brise
     const results = {};
     for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant'], [0.78, 'nuit']]) {
       if (only && !only.includes(name)) continue;
-      const r = await page.evaluate(async ([seconds, day]) => {
+      const r = await page.evaluate(async ([seconds, day, stab, calm]) => {
+        __sakura.debug.stab(stab);
+        const breeze0 = __sakura.U.uBreeze.value;
+        if (calm) __sakura.U.uBreeze.value = 0;
         __sakura.cycles.day = day;
         __sakura.afk = true;
-        // rotation d'un pas fixe par image (10 °/s à 60 i/s) : la lecture GPU ralentit la mesure, pas le mouvement vu
         __sakura.afkFixedDt = 1 / 60;
         __sakura.setManualAfk(true);
         await new Promise((res) => setTimeout(res, 4500)); // montée en vitesse (~3 s)
@@ -451,82 +474,218 @@ try {
         });
         const maxInk = Math.max(...inkOf);
         const ink = (gi) => (gi ? inkOf[gi - 1] / maxInk : 0);
-        let h0 = null, h1 = null, h2 = null, wrev = 0, frames = 0, inked = 0;
-        const wrevCat = new Array(12).fill(0), cellsCat = new Array(12).fill(0);
-        let bandBad = 0, bandCells = 0, pointPass = 0;
+
+        // ---- reprojection (indépendante du shader) : case + profondeur linéaire → monde → case d'une autre image
+        let cols = 0, rows = 0;
+        const toWorld = (k, d, M) => {
+          const c = k % cols, r = (k - c) / cols;
+          const x = ((c + 0.5) / cols) * 2 - 1, y = ((r + 0.5) / rows) * 2 - 1;
+          const P = M.P, W = M.W;
+          const v = d > 0 ? [(x * d) / P[0], (y * d) / P[5], -d, 1] : [x / P[0], y / P[5], -1, 0];
+          return [0, 1, 2, 3].map((i) => W[i] * v[0] + W[4 + i] * v[1] + W[8 + i] * v[2] + W[12 + i] * v[3]);
+        };
+        const toCell = (p, M) => {
+          const V = M.V, P = M.P;
+          const e = [0, 1, 2, 3].map((i) => V[i] * p[0] + V[4 + i] * p[1] + V[8 + i] * p[2] + V[12 + i] * p[3]);
+          const cw = P[3] * e[0] + P[7] * e[1] + P[11] * e[2] + P[15] * e[3];
+          if (cw <= 1e-6) return -1;
+          const cx = (P[0] * e[0] + P[4] * e[1] + P[8] * e[2] + P[12] * e[3]) / cw;
+          const cy = (P[1] * e[0] + P[5] * e[1] + P[9] * e[2] + P[13] * e[3]) / cw;
+          const c = Math.floor((cx * 0.5 + 0.5) * cols), r = Math.floor((cy * 0.5 + 0.5) * rows);
+          return c < 0 || r < 0 || c >= cols || r >= rows ? -1 : r * cols + c;
+        };
+        const BANDS = ['proche', 'sol', 'plaine', 'lointain', 'couronne', 'tronc'];
+        const bandOf = (f, k) => {
+          const cat = f.cat[k], d = f.depth[k];
+          if (cat === 3 || cat === 8 || d <= 0 || d > 150) return -1;
+          if (f.own[k] >= 0.1 && cat === 0) return 4;
+          if (f.own[k] >= 0.1 && cat === 1) return 5;
+          return d < 12 ? 0 : d < 22 ? 1 : d < 40 ? 2 : 3;
+        };
+        const isolated = (h, k) => {
+          const c0 = k % cols, r0 = (k - c0) / cols;
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            if (!dr && !dc) continue;
+            const c = c0 + dc, r = r0 + dr;
+            if (c >= 0 && r >= 0 && c < cols && r < rows && h[r * cols + c]) return false;
+          }
+          return true;
+        };
+        const hist = [];
+        let frames = 0, inked = 0, wrevS = 0, wrevC = 0, wrevT = 0, pointPass = 0, linkedN = 0;
+        const wrevCatT = new Array(12).fill(0), wrevBandT = new Array(6).fill(0);
+        const nearestCell = (p, M) => {
+          const V = M.V, P = M.P;
+          const e = [0, 1, 2, 3].map((i) => V[i] * p[0] + V[4 + i] * p[1] + V[8 + i] * p[2] + V[12 + i] * p[3]);
+          const cw = P[3] * e[0] + P[7] * e[1] + P[11] * e[2] + P[15] * e[3];
+          if (cw <= 1e-6) return -1;
+          const cx = (P[0] * e[0] + P[4] * e[1] + P[8] * e[2] + P[12] * e[3]) / cw;
+          const cy = (P[1] * e[0] + P[5] * e[1] + P[9] * e[2] + P[13] * e[3]) / cw;
+          const c = Math.floor((cx * 0.5 + 0.5) * cols), r = Math.floor((cy * 0.5 + 0.5) * rows);
+          return c < 0 || r < 0 || c >= cols || r >= rows ? -1 : r * cols + c;
+        };
+        const inNeighborhood = (h, k, glyph) => {
+          const c0 = k % cols, r0 = (k - c0) / cols;
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            const c = c0 + dc, r = r0 + dr;
+            if (c >= 0 && r >= 0 && c < cols && r < rows && h[r * cols + c] === glyph) return true;
+          }
+          return false;
+        };
+        const wrevBandC = new Array(6).fill(0), cellsBand = new Array(6).fill(0);
+        const wrevCatS = new Array(12).fill(0), wrevCatC = new Array(12).fill(0), cellsCat = new Array(12).fill(0);
+        const sl = BANDS.map(() => ({ n: 0, inf: 0, sh: 0, un: 0, changed: 0 }));
+        let trailMax = 0, trailSum = 0;
+        const trailOther = new Array(12).fill(0);
+        let bandBad = 0, bandCells = 0;
         const t0 = performance.now();
         while (performance.now() - t0 < seconds * 1000) {
-          await new Promise((res) => requestAnimationFrame(res));
+          await __sakura.nextFrame();
           const R = __sakura.readCells();
-          const g = R.glyph, { cols, rows } = R;
+          const cover = __sakura.readCoverCells();
+          const f = { g: R.glyph, cat: R.cat, ori: R.oriented, depth: __sakura.readDepthCells(), own: cover.own, flower: cover.flower, src: cover.source || new Int32Array(R.glyph.length).fill(-1), M: __sakura.camMatrices() };
+          cols = R.cols; rows = R.rows;
+          const g = f.g, n = g.length;
+          // traînée : case de fleurs affichée sans fleur dessous
+          let trail = 0;
+          for (let k = 0; k < n; k++) {
+            if (!g[k] || f.ori[k]) continue;
+            if (f.cat[k] === 0 && f.flower[k] < 0.02) trail++;
+            else if (f.own[k] < 0.02) trailOther[f.cat[k]]++;
+          }
+          trailMax = Math.max(trailMax, trail); trailSum += trail;
+          const [h0, h1, h2] = [hist[0], hist[1], hist[2]];
           if (h0) {
-            // un point isolé (étoile, luciole) qui glisse d'environ une case par image traverse une case en une
-            // seule image (vide → point → vide) : c'est du mouvement, pas un aller-retour ; compté à part
-            const isolated = (h, k) => {
-              const c0 = k % cols, r0 = (k - c0) / cols;
-              for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-                if (!dr && !dc) continue;
-                const c = c0 + dc, r = r0 + dr;
-                if (c >= 0 && r >= 0 && c < cols && r < rows && h[r * cols + c]) return false;
+            for (let k = 0; k < n; k++) {
+              // (1) case d'écran par case d'écran (session 4)
+              if (g[k] !== h0.g[k] && ((h1 && g[k] === h1.g[k]) || (h2 && g[k] === h2.g[k] && h1 && h1.g[k] !== g[k]))) {
+                const w = Math.abs(ink(g[k]) - ink(h0.g[k]));
+                if (!g[k] && h0.g[k] && isolated(h0.g, k)) pointPass += w;
+                else { wrevS += w; wrevCatS[f.cat[k]] += w; }
               }
-              return true;
-            };
-            for (let k = 0; k < g.length; k++) {
-              if (g[k] !== h0[k] && ((h1 && g[k] === h1[k]) || (h2 && g[k] === h2[k] && h1 && h1[k] !== g[k]))) {
-                const w = Math.abs(ink(g[k]) - ink(h0[k]));
-                if (!g[k] && h0[k] && isolated(h0, k)) { pointPass += w; continue; }
-                wrev += w; wrevCat[R.cat[k]] += w;
+              // (2) sur la trajectoire (profondeur + matrices, indépendant du rendu)
+              if (h1) {
+                const pw = toWorld(k, f.depth[k], f.M);
+                const k0 = nearestCell(pw, h0.M), k1 = nearestCell(pw, h1.M), k2 = h2 ? nearestCell(pw, h2.M) : -1;
+                if (k0 >= 0 && k1 >= 0) {
+                  const a0 = h0.g[k0], a1 = h1.g[k1], a2 = k2 >= 0 ? h2.g[k2] : -1;
+                  if (g[k] !== a0 && (g[k] === a1 || (a2 >= 0 && g[k] === a2 && a1 !== g[k])) && !inNeighborhood(g, k, a0)) {
+                    const w = Math.abs(ink(g[k]) - ink(a0));
+                    if (!(!g[k] && a0 && isolated(h0.g, k0))) {
+                      wrevT += w; wrevCatT[f.cat[k]] += w;
+                      const b = bandOf(f, k); if (b >= 0) wrevBandT[b] += w;
+                    }
+                  }
+                }
+              }
+              // (3) le long du contenu suivi par le rendu (source de sa mémoire), sinon même case d'écran
+              if (h1) {
+                const k0 = f.src[k] >= 0 ? f.src[k] : k;
+                const k1 = h0.src[k0] >= 0 ? h0.src[k0] : k0;
+                const k2 = h2 ? (h1.src[k1] >= 0 ? h1.src[k1] : k1) : -1;
+                if (f.src[k] >= 0) linkedN++;
+                const a0 = h0.g[k0], a1 = h1.g[k1], a2 = k2 >= 0 ? h2.g[k2] : -1;
+                if (g[k] !== a0 && (g[k] === a1 || (a2 >= 0 && g[k] === a2 && a1 !== g[k]))) {
+                  const w = Math.abs(ink(g[k]) - ink(a0));
+                  if (!(!g[k] && a0 && isolated(h0.g, k0))) { wrevC += w; wrevCatC[f.cat[k]] += w; }
+                }
               }
             }
-            // (a) bande lointaine : 38 % du haut de l'image (ciel, reliefs), meilleur décalage entier
+            // bande lointaine (session 4) : 38 % du haut, meilleur décalage entier
             const r0 = Math.floor(rows * 0.62);
             let best = Infinity, bestN = 0;
             for (let dx = -3; dx <= 3; dx++) {
-              let bad = 0, n = 0;
+              let bad = 0, m = 0;
               for (let r = r0; r < rows; r++) for (let c = 4; c < cols - 4; c++) {
-                const a = g[r * cols + c], b = h0[r * cols + c + dx];
-                if (a || b) { n++; if (Math.abs(ink(a) - ink(b)) > 0.15) bad++; }
+                const a = g[r * cols + c], b = h0.g[r * cols + c + dx];
+                if (a || b) { m++; if (Math.abs(ink(a) - ink(b)) > 0.15) bad++; }
               }
-              if (bad < best) { best = bad; bestN = n; }
+              if (bad < best) { best = bad; bestN = m; }
             }
             bandBad += best; bandCells += bestN;
           }
-          for (let k = 0; k < g.length; k++) if (g[k]) { inked++; cellsCat[R.cat[k]]++; }
-          h2 = h1; h1 = h0; h0 = g.slice();
+          // (3) glissement : image t-6 reprojetée sur l'image t, une image sur trois
+          const h6 = hist[5];
+          if (h6 && frames % 3 === 0) {
+            for (let k = 0; k < n; k++) {
+              const b = bandOf(h6, k);
+              if (b < 0) continue;
+              const k2 = toCell(toWorld(k, h6.depth[k], h6.M), f.M);
+              if (k2 < 0) continue;
+              // mouvement attendu trop petit (pivot de l'orbite : tronc) : décalé et non décalé se confondent
+              if (Math.abs((k2 % cols) - (k % cols)) + Math.abs(Math.floor(k2 / cols) - Math.floor(k / cols)) < 2) continue;
+              const s = sl[b], g0 = h6.g[k], a = g[k2], u = g[k];
+              s.n++;
+              if (u !== g0) s.changed++;
+              if (a !== u) { s.inf++; if (a === g0) s.sh++; if (u === g0) s.un++; }
+            }
+          }
+          for (let k = 0; k < n; k++) if (g[k]) { inked++; cellsCat[f.cat[k]]++; const b = bandOf(f, k); if (b >= 0) cellsBand[b]++; }
+          hist.unshift(f); if (hist.length > 6) hist.pop();
           frames++;
         }
-        const secs = (performance.now() - t0) / 1000;
+        const realSecs = (performance.now() - t0) / 1000, simSecs = frames / 60;
         __sakura.setManualAfk(false);
         __sakura.afkFixedDt = 0;
         __sakura.afk = false;
-        const byFamW = {}, famCells = {};
-        fam.forEach((f, i) => {
+        __sakura.debug.stab(null);
+        __sakura.U.uBreeze.value = breeze0;
+        const perK = (w, secs, cells) => +((w / secs) / (cells / frames) * 1000).toFixed(2);
+        const byFamS = {}, byFamC = {}, byFamT = {}, famCells = {};
+        fam.forEach((nm, i) => {
           if (cellsCat[i] / frames <= 5) return;
-          byFamW[f] = +((wrevCat[i] / secs) / (cellsCat[i] / frames) * 1000).toFixed(2);
-          famCells[f] = Math.round(cellsCat[i] / frames);
+          byFamT[nm] = perK(wrevCatT[i], simSecs, cellsCat[i]);
+          byFamC[nm] = perK(wrevCatC[i], simSecs, cellsCat[i]);
+          byFamS[nm] = perK(wrevCatS[i], simSecs, cellsCat[i]);
+          famCells[nm] = Math.round(cellsCat[i] / frames);
         });
+        const byBandC = {};
+        BANDS.forEach((nm, i) => { if (cellsBand[i] / frames > 5) byBandC[nm] = perK(wrevBandT[i], simSecs, cellsBand[i]); });
+        const slide = {};
+        BANDS.forEach((nm, i) => {
+          const s = sl[i];
+          slide[nm] = { S: s.inf ? +((s.sh - s.un) / s.inf).toFixed(3) : null, shifted: s.inf ? +(s.sh / s.inf).toFixed(3) : null,
+            unshifted: s.inf ? +(s.un / s.inf).toFixed(3) : null, informative: s.inf, infPct: s.n ? +((100 * s.inf) / s.n).toFixed(1) : 0,
+            renewal: s.inf ? +(s.changed / s.inf).toFixed(3) : null };
+        });
+        const trailOth = {};
+        fam.forEach((nm, i) => { if (trailOther[i]) trailOth[nm] = +(trailOther[i] / frames).toFixed(2); });
         return {
-          fps: +(frames / secs).toFixed(1),
-          total: +((wrev / secs) / (inked / frames) * 1000).toFixed(2),
-          byFamW,
-          famCells,
+          fps: +(frames / realSecs).toFixed(1), frames,
+          totalT: perK(wrevT, simSecs, inked), byFamT,
+          totalC: perK(wrevC, simSecs, inked), byFamC, byBandC, linkedPct: +((100 * linkedN) / Math.max(1, (frames - 2) * cols * rows)).toFixed(1),
+          totalS: perK(wrevS, simSecs, inked), byFamS,
+          totalS_old: perK(wrevS, realSecs, inked),
+          famCells, slide,
+          trail: { maxPerFrame: trailMax, meanPerFrame: +(trailSum / frames).toFixed(2), otherPerFrame: trailOth },
           bandeLointaine: +(100 * bandBad / Math.max(1, bandCells)).toFixed(2),
-          pointsQuiGlissent: +((pointPass / secs) / (inked / frames) * 1000).toFixed(2),
+          pointsQuiGlissent: perK(pointPass, simSecs, inked),
         };
-      }, [10, day]);
+      }, [seconds, day, stab, calm]);
       results[name] = r;
-      report(`AFK ${name} : allers-retours pondérés ≤ ${LIMITS.total} pour 1000 cases`, r.total <= LIMITS.total, `${r.total} ${JSON.stringify(r.byFamW)}, ${r.fps} i/s pendant la mesure`);
-      // seuil par famille seulement si elle occupe au moins 50 cases en moyenne (sinon : quelques allers-retours,
-      // rapportés à une poignée de cases, donnent un chiffre énorme et sans valeur ; ils comptent dans le total)
-      for (const f of ['tapis', 'roche', 'herbe']) {
-        if (r.byFamW[f] === undefined) continue;
-        if (r.famCells[f] >= 50) report(`AFK ${name} : ${f} ≤ ${LIMITS[f]}`, r.byFamW[f] <= LIMITS[f], `${r.byFamW[f]} (${r.famCells[f]} cases)`);
-        else console.log(`     ${f} : ${r.byFamW[f]} sur ${r.famCells[f]} cases en moyenne (trop peu pour un seuil, compté dans le total)`);
+      console.log(`  ${name} : ${r.frames} images, ${r.fps} i/s pendant la mesure`);
+      // glissement : critère « vitre de douche »
+      for (const [b, s] of Object.entries(r.slide)) {
+        const detail = `S ${s.S} (décalée ${s.shifted} / non décalée ${s.unshifted}), ${s.informative} cases informatives (${s.infPct} %), renouvellement ${s.renewal}`;
+        if (s.informative >= 1000) report(`glissement ${name} ${b} : S ≥ ${SLIDE_MIN}`, s.S >= SLIDE_MIN, detail);
+        else console.log(`     ${b} : ${detail} (trop peu de cases informatives pour un seuil)`);
       }
+      report(`allers-retours ${name} sur trajectoire ≤ ${LIMITS.total}`, r.totalT <= LIMITS.total, `${r.totalT} ${JSON.stringify(r.byFamT)}`);
+      // seuil par famille seulement si elle occupe au moins 50 cases en moyenne
+      for (const f of ['tapis', 'roche', 'herbe']) {
+        if (r.byFamT[f] === undefined) continue;
+        if (r.famCells[f] >= 50) report(`allers-retours ${name} : ${f} ≤ ${LIMITS[f]}`, r.byFamT[f] <= LIMITS[f], `${r.byFamT[f]} (${r.famCells[f]} cases)`);
+        else console.log(`     ${f} : ${r.byFamT[f]} sur ${r.famCells[f]} cases en moyenne (trop peu pour un seuil, compté dans le total)`);
+      }
+      console.log(`     sur trajectoire, par bande de profondeur : ${JSON.stringify(r.byBandC)}`);
+      console.log(`     pour information, le long du contenu suivi par le rendu : ${r.totalC} ${JSON.stringify(r.byFamC)} ; ${r.linkedPct} % des cases suivies`);
+      console.log(`     pour information, case d'écran par case d'écran : ${r.totalS} par seconde simulée ${JSON.stringify(r.byFamS)} (${r.totalS_old} par seconde réelle, comme en session 4)`);
+      report(`traînée ${name} : aucune case de fleurs hors de la couronne`, r.trail.maxPerFrame === 0, `max ${r.trail.maxPerFrame} par image ; autres familles sans couverture (par image) ${JSON.stringify(r.trail.otherPerFrame)}`);
       console.log(`     bande lointaine : ${r.bandeLointaine} % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : ${r.pointsQuiGlissent}`);
       await page.waitForTimeout(1500);
     }
-    fs.writeFileSync(path.join(OUT, 'stability-afk.json'), JSON.stringify(results, null, 1));
+    const tag = stab ? '-' + Object.entries(stab).map(([k, v]) => `${k}${v}`).join('-') : '';
+    fs.writeFileSync(path.join(OUT, `slide${tag}.json`), JSON.stringify({ stab, results }, null, 1));
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'palette') {
