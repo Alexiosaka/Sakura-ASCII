@@ -81,7 +81,7 @@ void main() {
   float wrap = dot(n, uLightDir) * 0.5 + 0.5;
   // la nuit, les fleurs baissent moins que le bois : le rose reste l'élément le plus lumineux
   float keyN = clamp(uKey / 0.76, 0.0, 1.2);
-  float I = (0.32 + 0.7 * pow(wrap, 1.3)) * mix(0.6, 1.0, keyN) + fillRim(n, V, 0.16, 0.06, 0.34);
+  float I = (0.32 + 0.7 * pow(max(wrap, 0.0), 1.3)) * mix(0.6, 1.0, keyN) + fillRim(n, V, 0.16, 0.06, 0.34);
   // pourtour de la grappe : plus léger, il la détache de ses voisines
   float facing = dot(normalize(vC), V);
   I *= mix(0.4, 1.0, smoothstep(-0.2, 0.55, facing));

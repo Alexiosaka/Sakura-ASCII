@@ -18,6 +18,12 @@ const fps = () => page.evaluate(async () => {
   return +(((__sakura.stats.frames - f0) / (performance.now() - t0)) * 1000).toFixed(1);
 });
 const res = { base: await fps() };
+// pluie de pétales au maximum : la seule mesure non plafonnée fiable (au calme, Edge sans vsync bride vers 50 i/s)
+await page.evaluate(() => { __sakura.petalsEnabled = true; });
+for (let i = 0; i < 16; i++) { await page.mouse.click(1920 * (0.08 + 0.04 * (i % 4)), 1080 * 0.12); await page.waitForTimeout(150); }
+res.pluie = await fps();
+res.petales = await page.evaluate(() => __sakura.stats.petals);
+await page.evaluate(() => { __sakura.petalsEnabled = false; __sakura.petals.clear(); });
 const toggles = await page.evaluate(() => Object.keys(__sakura.debug || {}));
 for (const k of toggles) {
   await page.evaluate((k) => __sakura.debug[k](false), k);

@@ -425,7 +425,7 @@ vec4 skyColor(vec3 dir) {
   float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
   vec2 h = dir.xz / max(length(dir.xz), 1e-4);
   vec2 s = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
-  float side = 0.3 + 0.7 * pow(0.5 + 0.5 * dot(h, s), 2.0);
+  float side = 0.3 + 0.7 * pow(max(0.5 + 0.5 * dot(h, s), 0.0), 2.0);
   return vec4(uBg + uHzColor * band * side, 0.0);
 }`;
 
@@ -544,7 +544,7 @@ void main() {
   float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
   vec2 hh = dir.xz / max(length(dir.xz), 1e-4);
   vec2 hs = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
-  vec3 behind = uBg + uHzColor * band * (0.3 + 0.7 * pow(0.5 + 0.5 * dot(hh, hs), 2.0));
+  vec3 behind = uBg + uHzColor * band * (0.3 + 0.7 * pow(max(0.5 + 0.5 * dot(hh, hs), 0.0), 2.0));
   vec3 col = mix(behind, sky.rgb, skyVis);
   // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs, plaine), jamais devant le proche
   float veil = exp(-abs(el - uVeil.x) / max(uVeil.y, 1e-3));

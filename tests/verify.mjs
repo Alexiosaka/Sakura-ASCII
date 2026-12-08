@@ -87,6 +87,12 @@ try {
     report('console sans erreur ni avertissement', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     report('aucune requête réseau externe', foreign.length === 0, foreign.join(', ') || `${log.requests.length} requête(s), toutes locales`);
     report('graine écrite dans l’URL', info.url.includes('#seed=sakura'));
+    // icônes de l'onglet : intégrées (data URI) et décodables, aux tailles annoncées
+    const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')].map(async (l) => {
+      const img = new Image(); img.src = l.href;
+      try { await img.decode(); return `${l.rel} ${l.getAttribute('sizes')} → ${img.naturalWidth}×${img.naturalHeight}${l.href.startsWith('data:image/png') ? '' : ' (pas en data URI)'}`; } catch { return `${l.rel} illisible`; }
+    })));
+    report('icônes de l’onglet intégrées et lisibles', icons.length === 3 && icons.every((s) => /→ (\d+)×\1$/.test(s) && s.includes(s.match(/(\d+)x/)[1] + '×')), icons.join(', '));
     console.log(`     GPU : ${info.gpu}`);
     console.log(`     stats : ${JSON.stringify(info.stats)}`);
     await ctx.close();

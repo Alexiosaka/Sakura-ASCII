@@ -1,10 +1,10 @@
-# Sakura ASCII — notes de passation (session du 7 décembre 2026)
+# Sakura ASCII — notes de passation (sessions des 7 et 8 décembre 2026)
 
 La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comportement sans toucher au rendu ASCII.
-La session 4 (section suivante) refond le rendu ASCII : finesse de la grille, rampes, traits orientés, nuances,
-perspective atmosphérique. Les sections 1 à 6 décrivent l'état d'avant la session 4.
+La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
+Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
-## Session 4, phase 2 (8 décembre 2026) : en cours — à lire en premier pour reprendre
+## Session 4, phase 2 (8 décembre 2026) : terminée — à lire en premier
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).
 Demandes : A points ouverts, B tronc plus foncé (deux variantes montrées, le choix reste à l'utilisateur),
@@ -90,10 +90,27 @@ E logo en icône d'onglet. Ces notes sont mises à jour à chaque commit d'étap
 - **Semis lointain** : seuil de présence relevé (0,5 → 0,64) et variantes `, .` / `' `` ` à ~3 cases
   (`RAMP_GRASS`) : plus d'aplat de `'` en rangées entre 12 et 22 m.
 
-### Reste à faire (ordre du plan)
-Semis et tapis à vérifier dans toutes les vues,
-réglage de toutes les vues de `compare.mjs`, captures avant/après + vues dédiées + onglet, planche du tronc,
-nuages en caractères contre pixels, notes finales.
+### Fait (commit final de la phase 2)
+- Correctif : colonne noire (NaN) au point anti-solaire, visible à l'aube : `pow()` d'une base arrondie sous zéro ;
+  toutes les bases bornées (`sky.js`, `shaders.js`, `blossoms.js`).
+- Aube : dégradé du couchant à 45 % (le soleil se lève derrière la vue de départ) : mauve sourd au lieu de brun.
+- `smoke` contrôle les icônes (32, 64, 180 lisibles, en data URI). `tools/perf-probe.mjs` : mesure sous pluie
+  (non plafonnée, mais Edge sans vsync bride vers 50 i/s pour toutes les versions : pas une mesure de marge).
+- Captures : `shots/session4/avant`, `prototype-compare`, `apres` (39 vues `compare.mjs`), planches
+  `comparaison/` (`python -I tools/compare-sheets.py`), `tronc-variantes.png`, `13-nuages-caracteres-vs-pixels.png`,
+  `15-icones-integrees.png`.
+
+### Mesures finales (Edge headless, UHD 630, sur secteur ; 1080p pour la perf, 1600×900 pour la stabilité)
+| | jour | couchant | nuit |
+|---|---|---|---|
+| perf : rAF p95 au calme / pluie max (~2 400 pétales) | 16,8 / 16,8 ms | 16,8 / 16,8 ms | — |
+| caméra fixe : cases qui clignotent | 0 | 0 | 0 |
+| rotation AFK : allers-retours pondérés / 1000 cases (seuil 6 ; prototype jour 3,0 à pas fixe) | 2,74 | 3,79 | 3,64 |
+| dont roche / herbe / tapis | 3,7 / 3,6 / 0,2 | 3,2 / 2,5 / **10,2** (55 cases) | 2,9 / 1,9 / 12 (38 cases) |
+| bande lointaine (≠ image précédente décalée) | 2,3 % | 2,1 % | 2,4 % |
+| palette : p90 décor max / p50 fleurs | 120 / 160 | 95 / 163 (info) | 78 / 152 |
+Soleil du jour (haut du ciel, tiers gauche / droit, vue de départ) : 0,15 → 27/26 ; 0,20 → 32/27 ; 0,25 → 39/29 ;
+0,35 → 63/37. Tous les modes de `verify.mjs` et `npm test` verts, sauf le tapis au couchant (ci-dessus).
 
 ## Session 4 (7 décembre 2026) : refonte du rendu ASCII, avancement au point d'arrêt
 
@@ -245,81 +262,92 @@ refaits juste après, en deux fois (un `sed` puis un second script). Contrôlé 
   vue de départ (78°, couronne ≈ moitié de la largeur), AFK automatique et manuel : présents et testés.
 Rien ne manquait. Seul écart : le rapport annonçait 4 °/s pour l'AFK, c'est 10 °/s depuis votre retouche.
 
-## 5. Pipeline ASCII actuel (point de départ de la refonte)
+## 5. Pipeline ASCII (état à la fin de la session 4)
 
-Tout est sur GPU ; le module `src/ascii/` ne connaît la scène que par le contrat de `asciiMaterial.js`.
+Tout est sur GPU ; le module `src/ascii/` ne connaît la scène que par le contrat de `asciiMaterial.js` et par la
+fonction de ciel `skyColor(dir)` que la scène lui confie (`setSky`). L'état d'avant la session 4 est décrit dans
+`git show 35ae5d1:NOTES-SESSION.md`.
 
 ### Grille
-- Case = glyphe monospace : `FONT_SIZE` 12 px × `LINE_HEIGHT` 1,15 → **7 × 14 px CSS** (largeur =
-  `measureText('M')` arrondie, hauteur = `round(fontPx × lineHeight)`), × `devicePixelRatio` (plafonné à 2).
-- Grille : `floor(W / cellW) × floor(H / cellH)` → 228 × 64 en 1600×900, 274 × 77 en 1920×1080. Grille centrée
-  (`uOffsetPx`). La caméra prend l'aspect de la zone de caractères.
-- Atlas (`glyphAtlas.js`) : canvas 2D, polices locales (`FONT_FAMILY`), glyphes blancs sur noir, filtrage au
-  plus proche ; reconstruit si le DPR change.
+- Case = glyphe monospace en gras : `FONT_SIZE` 9 px × `LINE_HEIGHT` 1 (largeur = `measureText('M')` arrondie),
+  × `devicePixelRatio` (plafonné à 2). Grille 320 × 100 en 1600×900, **384 × 120 en 1920×1080**, centrée.
+- Atlas (`glyphAtlas.js`) : glyphes blancs sur noir, **encre mesurée** de chaque glyphe ; les rampes sont rangées
+  par encre et la position d'un palier = `0,6 × √(encre/encre max) + 0,4 × pas régulier`.
 
 ### Passes (`AsciiRenderer.render`)
-1. **Scène → 4 cibles MRT** à `cols × SS` par `rows × SS` (demi-flottants, profondeur). Chaque matériau écrit :
-   `(intensité, ton, éclat, couverture)`, poids des catégories 0–3, particules orientées
-   `(poids, cos 2θ, sin 2θ, face)`, poids des catégories 4–7.
-2. **Moyenne par case** (`DOWNSAMPLE_FRAG`) : noyau en tente, `SS × SS` échantillons de poids 1 + une bordure
-   de poids 0,3 qui déborde sur les cases voisines (transitions plus douces). Intensité, ton et éclat
-   prémultipliés par la couverture.
-3. **État** (`STATE_FRAG`, ping-pong avec l'image précédente) : catégorie dominante = argmax(poids × priorité),
-   avec maintien de la précédente si son score reste ≥ 80 % du meilleur ; intensité
-   `I = clamp((d.r × exposure × catExposure[cat])^gamma)` ; palier `floor(I × nbPaliers)` avec **hystérésis** :
-   on garde le palier précédent tant que `|I×n − (p + 0,5)| < 0,5 + HYSTERESIS`. Particules orientées : dessinées
-   si leur poids dépasse `0,55 ×` ce qui les masque (`occluders`), atténuées quand elles s'entassent (voisinage
-   3×3), jamais sous `orientedMinI = 0,2` ; glyphe selon l'angle (4 classes) ou « de face / de biais », ou glyphe
-   plat (posé au sol) choisi par hachage de case.
-4. **Halo** : source = couleur de la case × palier relatif × `glowWeight[cat]` (+ éclat rose des éclosions),
-   flou séparable H (rayon 4) puis V (rayon 3) à la résolution des cases, ajouté × `GLOW` (× 1,5 la nuit).
-5. **Composition** : fond (couleur de fond + lueur basse à l'horizon côté astre, calculée par pixel), + halo,
-   + glyphe de l'atlas × couleur de la case × (1 + éclat). Variante de glyphe d'un palier : choisie par
-   `cellHash(case)`, **fixe par case** (aucun aléatoire dans le temps).
+1. **Scène → 6 cibles MRT** à `cols × SS` par `rows × SS` (`SUPERSAMPLE` 2) : `(intensité, ton, éclat, couverture)`,
+   familles 0–3, particules orientées, familles 4–7, extra `(trait cos 2θ, sin 2θ, motif, aérien)`, familles 8–11.
+2. **Moyenne par case** (7 sorties) : tente `SS × SS` + bordure 0,3 ; barycentres (bords de la couronne).
+3. **État** (ping-pong) : famille dominante (priorités ; on garde la précédente tant qu'elle vaut ≥ 70 % de la
+   meilleure, et une case de fleurs tant qu'elle garde 10 % de fleur) ; **débruitage temporel** des petites
+   variations d'intensité (`uDenoise` 0,45 sous 0,06 d'écart) ; perspective aérienne ; palier choisi par l'encre
+   avec hystérésis en unités d'encre (× `hystK` par famille, tapis × 2, nuages × 1,5) ; variante tirée du motif
+   ancré dans la scène ; **trait orienté** (seuil × `lineMinK` par famille, herbe × 0,45 ; hystérésis de
+   couverture 0,2) ; contour de la couronne ; pétales. Sortie 2.w : **couverture solide** (masque du ciel).
+4. **Halo + air** : source = couleur × intensité × `glowWeight` (alpha = solides proches, flouté avec le halo :
+   bords pour le contre-jour) ; 2e sortie « air » (solide, solide × aérien, nuages) en filtrage linéaire.
+5. **Ciel** (scène, `sky.js`, 2× la résolution des cases) : fond, lueur d'horizon, voile du soleil le jour,
+   dégradé du couchant, soleil bas, hautes lumières compressées ; alpha = éblouissement. Option nuages en pixels.
+6. **Rayons** (au couchant, soleil devant la caméra) : 32 pas vers le soleil, lumière du ciel découpée par les solides.
+7. **Composition** : ciel masqué par les solides (fond sombre derrière eux), voile de brume (bande basse ≈ −3°,
+   devant le lointain, couleur du ciel au couchant), rayons × éventail fixé autour du soleil, halo, puis glyphes :
+   couleur de famille (ombres et lumières teintées séparément, brume prise dans le ciel), éblouissement près du
+   soleil, liseré de contre-jour sur les solides au bord du ciel, pétales qui s'allument.
 
-### Catégories, rampes et couleurs (réglées dans `src/main.js`, couleurs et rampes dans `src/config.js`)
-| # | Famille | Rampe | Couleurs (A → B selon le ton) | priorité | tint | gain | dim | catExposure | glowW |
-|---|---|---|---|---|---|---|---|---|---|
-| 0 | fleurs, pétales | `RAMP_BLOSSOM` ` . : * % & @` | blossom → blossomDeep | 1,5 | 0,15 | 1 | 0,62 | 1 | 1 |
-| 1 | bois | `RAMP_WOOD` ` . : + = % #` | wood → woodBark (bandes d'écorce) | 1 | 0,85 | decorGain(0,95) | decorDim(0,66) | 1,3·DB | 0,22 |
-| 2 | herbe | `RAMP_GRASS` ` ' ! [!\|] \|` | grass → grassTip (ocre) | 0,75 | 0,85 | decorGain(1) | decorDim(0,62) | 1,1·DB | 0,12 |
-| 3 | lune, étoiles, lucioles | `RAMP` ` . : + % # @` | star → moon | 1,3 | 0 | 1 | 0,55 | 1 | 1 |
-| 4 | paysage de fond | `RAMP_LANDSCAPE` ` . . : : ;` | landscape → landscapeFar | 0,5 | 1 | decorGain(0,9) | decorDim(0,68) | 1 | 0 |
-| 5 | tapis de pétales | `PETAL_GROUND_GLYPHS` en 2 paliers (`. ,` puis `~ -`) | blossom → blossomDeep | 0,95 | 0,15 | 0,86 | 0,72 | 1 | 0,45 |
-| 6, 7 | réserve | `RAMP` | star | 0 | 0 | 1 | 0,55 | 1 | 0 |
+### Familles (réglées dans `src/main.js`, couleurs et rampes dans `src/config.js`)
+| # | Famille | Rampe / traits | Couleurs |
+|---|---|---|---|
+| 0 | fleurs, pétales | `RAMP_BLOSSOM`, contour `CROWN_CONTOUR`, `PETAL_GLYPHS` | blossom → blossomDeep, lumière blossomLight |
+| 1 | bois | `RAMP_WOOD` + `WOOD_GLYPHS` | wood → woodBark, lumière woodLight (brun-gris) |
+| 2 | herbe (brins `grass.js`, herbe rase et semis du sol) | `RAMP_GRASS` + `GRASS_GLYPHS` | grass → grassTip |
+| 3 | lune, étoiles, lucioles (calées sur la grille) | `RAMP` (symboles seuls) | star → moon |
+| 4 | reliefs (terrain 3D) | `RIDGE_GLYPHS` (pentes), `RAMP_ROCK` (replats) | rock → rockFar |
+| 5 | tapis de pétales | `PETAL_GROUND_GLYPHS` en 2 paliers | blossom → blossomDeep |
+| 6 | plaine lointaine | `RAMP_PLAIN` | plain → grassTip |
+| 7 | brume (semis) | `RAMP_HAZE` | haze → rockFar |
+| 8 | nuages | `RAMP_CLOUD` | cloud → sunsetCloud |
+| 9–11 | réserve | — | — |
 
-- Pétales isolés : `PETAL_GLYPHS` `- \ | / ~ *` (horizontal, diagonale descendante, vertical, montante, biais,
-  face), toujours rose franc (`petalColor`, jamais assombri vers le gris), masqués par le bois et les fleurs
-  seulement (`occluders = [1,1,0,1,0,0,0,0]`).
-- Couleur d'une case (`cellColor`) : `mix(A, B, ton) × gain × mix(dim, 1, I)`, puis teinte jour/nuit
-  `mix(c, c × uTint, tintAmount)`. `decorDim/decorGain` dépendent de `DECOR_BRIGHTNESS` (DB) : le rose reste le plus
-  lumineux. Fond : `background` / `backgroundDay` mélangés par le cycle (`sky.js`).
-- Où vivent les « tons » : bois = bandes d'écorce ; herbe = pointes ocre (bruit + hauteur des touffes) ;
-  paysage = plan (0 proche → 1 lointain, + 0,35 dans le corps) ; fleurs = bourgeon/cœur de grappe.
+### Scène (ce qui alimente le contrat)
+- `sky.js` : course du soleil `SUN` / `sunCourse` (lever derrière la caméra de départ, culmination 38° à ~80° à
+  gauche, coucher 22° à gauche dans le champ, jour 0,515) ; lumière de la scène = cette direction, hauteur ≥ 6° ;
+  lune (disque visible à droite, calé sur la grille) ; étoiles et lucioles calées ; nuages en caractères (dôme
+  200 m, grain en azimut/hauteur à ~2,2 cases, variantes à ~3 cases) ; `SKY_GLSL` (passe ciel).
+- `landscape.js` : 3 bandes de terrain polaires (360 × 18), profil de crête par graine, ravines, normales CPU ;
+  tout le corps en traits le long de la pente, éclat par la lumière ; crête en traits là où elle penche.
+- `ground.js` : herbe rase, semis lointain clairsemé (variantes de même encre), plaine à motif étiré, tapis de
+  pétales (bruit à l'échelle de l'empreinte d'une case dans sa plus grande dimension).
+- `grass.js` : ≈ 1 300 touffes de brins (seed fixe), effacées entre 11 et 16,5 m de la caméra, rases sous la couronne.
+- `blossoms.js` : transmission en contre-jour.
+
+### Règles qui ont tenu (stabilité)
+- Rien de plus fin que ~2–3 cases dans un motif ancré dans le monde (variantes, grains) : sinon il crépite en
+  rotation AFK (la caméra défile d'environ une case par image).
+- Pas de motif périodique qui fait basculer une case entre trait et non-trait (hachures en bandes : abandonnées).
+- Un point lumineux (étoile, lune) se cale sur la grille des cases.
+- Un objet fin (brin) garde au moins un sous-échantillon de largeur, et s'efface avant d'être réduit à une case.
+- Toute base de `pow()` est bornée à zéro (un arrondi négatif donne NaN : colonne noire au point anti-solaire).
 
 ### Réglages (bloc en tête du HTML = `src/config.js`, bornes dans `src/config/defaults.js`)
-`FONT_SIZE`, `FONT_FAMILY`, `LINE_HEIGHT` (grille) ; `RAMP_*`, `PETAL_GLYPHS`, `PETAL_GROUND_GLYPHS` (glyphes) ;
-`COLORS`, `GLOW`, `DECOR_BRIGHTNESS`, `LANDSCAPE` (couleurs et présence) ; `SUPERSAMPLE` (1–4, défaut 3),
-`HYSTERESIS` (0–0,49, défaut 0,2), `FPS`. Qualité automatique : si l'image ralentit 3 s, `SUPERSAMPLE` baisse
-d'un cran (jamais sous 2). Le reste (priorités, gains, dims, expositions, halo par famille) est dans `src/main.js`,
-les constantes de passe dans `AsciiRenderer` (`orientedDominance 0,55`, `orientedMinCov 0,06`,
-`orientedCrowd 1,6`, `orientedMinI 0,2`, `flashGlow 1,4`, `flashGain 0,6`).
+Grille, rampes, traits, couleurs (dont soleil et couchant), `GLOW`, `DECOR_BRIGHTNESS`, `LANDSCAPE`, `AERIAL`,
+`SKY { sun, sunset, rays, clouds, cloudsAsText }`, `SUPERSAMPLE` 2, `HYSTERESIS`, `FPS`, arbre, vent, cycles,
+caméra, interface, AFK. `loadConfig` accepte les booléens. Qualité automatique : ne descend jamais sous
+`SUPERSAMPLE` 2, donc ne fait rien par défaut (60 i/s tenus, voir mesures).
 
-### Contraintes à respecter pendant la refonte
-- Le nombre de paliers d'une rampe fixe les seuils d'intensité : plusieurs scènes sont calibrées dessus
-  (`BODY = 0.3` du paysage = milieu du palier « . » sur 6 paliers ; intensités de l'herbe calées sur 5 paliers
-  × `catExposure 1,1`). Changer les rampes oblige à revoir ces valeurs (`landscape.js`, `ground.js`).
-- Tailles « une case » dans la scène : `uCellWorld` (hauteur d'une case à 1 m) et `uPixelWorld` servent au bruit
-  de l'herbe, à l'épaisseur des crêtes, à la taille minimale des pétales et des rameaux. Ils suivent la grille.
-- Tests à garder verts : `stability` (ciel vide et cœur du tronc immobiles, aucune case ≥ 8 changements en 2,5 s),
-  `perf` (p95 < 34 ms en 1080p sous pluie max), `diagPetalCells` (toute case de pétale est rose).
+### Tests à garder verts
+`npm test` ; `verify.mjs` : `smoke` (dont icônes), `stability` (0 case qui clignote : 3 retours A→B→A rapides en
+2,5 s, jour/couchant/nuit), `stability-afk` (total ≤ 6, tapis ≤ 8, roche ≤ 5, herbe ≤ 8 si ≥ 50 cases),
+`perf` (p95 ≤ 17,5 ms en 1080p sous pluie max, jour et couchant — **sur secteur** : sur batterie Edge est bridé
+à 30 i/s), `palette`, `a11y`, `config`, `controls`, `afk`, `seed`, `seeds`.
 
-## 6. Ce qui reste ouvert
+## 6. Ce qui reste ouvert (fin de session 4)
 
-- Rien de bloquant. Non vérifié en vrai (hors navigateur headless) : la sensation de la saisie de graine,
-  et le rendu sur un écran à DPR 1,5 ou 2.
-- Le corps des montagnes est un aplat de `.` : la refonte des glyphes pourra lui donner une vraie matière
-  (hachures, nuances), à condition de garder une intensité stable (pas de bruit qui fragmente).
-- Les touffes restent plus larges que hautes à l'écran en vue rasante (perspective) ; une rampe d'herbe plus
-  riche (traits de hauteurs différentes) les rendrait plus lisibles.
-- Proposition notée : faire réapparaître la signature au démarrage du mode AFK.
+- **Choix du tronc** : brun-gris livré à titre provisoire ; gris acier foncé en commentaire dans le bloc de
+  réglages (`shots/session4/tronc-variantes.png`). À trancher par l'utilisateur.
+- Non vérifié : l'onglet réel (capture d'écran bloquée par l'antivirus, Edge introuvable pour l'outil de bureau ;
+  icônes contrôlées dans la page par `smoke`) ; écran à DPR 1,5 ou 2 ; sensation réelle en rotation AFK (mesurée
+  seulement) ; autre carte graphique que l'UHD 630.
+- Tapis de pétales au couchant : selon le passage de la rotation, 0 à ~15 allers-retours pour 1000 cases sur ~55
+  cases (seuil 8) : quelques cases de bord de tapis hésitent avec l'herbe rase.
+- Repli si `MAX_DRAW_BUFFERS < 7` (6 sorties de scène, 7 de moyenne) : simple avertissement en console.
+- Propositions notées : signature au démarrage du mode AFK ; voir aussi la section « Propositions » du compte rendu.

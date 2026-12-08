@@ -141,7 +141,7 @@ vec2 cloudField(vec3 dir, vec2 q) {
   float n = vnoise(q) * 0.6 + vnoise(q * 2.3 + 4.0) * 0.3 + vnoise(q * 5.1 + 9.0) * 0.1;
   float d = smoothstep(0.56, 0.78, n) * smoothstep(0.012, 0.045, el) * (1.0 - smoothstep(0.3, 0.6, el));
   vec2 h = dir.xz / max(length(dir.xz), 1e-4), s = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
-  return vec2(d, pow(0.5 + 0.5 * dot(h, s), 2.0));
+  return vec2(d, pow(max(0.5 + 0.5 * dot(h, s), 0.0), 2.0));
 }`;
 
 // Ciel (passe ciel du rendu ASCII, en pixels lisses) : fond sombre, lueur basse d'horizon, voile lumineux du
@@ -170,7 +170,7 @@ vec4 skyColor(vec3 dir) {
   // lueur basse d'horizon, côté astre (comme avant la passe ciel)
   float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
   vec2 hz = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
-  col += uHzColor * band * (0.3 + 0.7 * pow(0.5 + 0.5 * dot(h, hz), 2.0));
+  col += uHzColor * band * (0.3 + 0.7 * pow(max(0.5 + 0.5 * dot(h, hz), 0.0), 2.0));
 
   float cosA = dot(dir, uSunDir);
   float ang = acos(clamp(cosA, -1.0, 1.0));
@@ -178,7 +178,7 @@ vec4 skyColor(vec3 dir) {
   // soleil du jour : un voile très large (≈ 90°) qui éclaircit tout le ciel côté soleil, plus un lobe moyen
   // (≈ 13°) ; aucun bord, aucun disque
   // le voile se concentre du côté du soleil : on devine d'où vient la lumière, même hors champ
-  float wide = pow(0.5 + 0.5 * cosA, 4.0);
+  float wide = pow(max(0.5 + 0.5 * cosA, 0.0), 4.0);
   float mid = exp(-ang * ang / 0.28);              // ≈ 30°
   float near = exp(-ang * ang / 0.05);             // ≈ 13° : légère surexposition autour du soleil
   col += uSunVeil * (0.4 * wide + 0.5 * mid + 0.35 * near) * (0.8 + 0.2 * exp(-max(el, 0.0) / 0.2)) * above;
@@ -187,7 +187,7 @@ vec4 skyColor(vec3 dir) {
   // couchant : dégradé selon la hauteur, chaud et intense côté soleil, violet et sombre à l'opposé
   vec2 sh = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
   float side = 0.5 + 0.5 * dot(h, sh);
-  float warm = pow(side, 1.6);
+  float warm = pow(max(side, 0.0), 1.6); // base bornée : pow d'un négatif (arrondi, point anti-solaire) donnerait NaN
   float e = clamp(max(el, 0.0) / 0.22, 0.0, 1.0);
   vec3 grad = mix(uSkyLow, uSkyMid, smoothstep(0.0, 0.4, e));
   grad = mix(grad, uSkyHigh, smoothstep(0.35, 1.0, e));
@@ -447,7 +447,8 @@ export function createSky(U, cfg) {
     const high = smooth(0.08, 0.35, sunEl);  // le voile du jour s'efface quand le couchant prend le relais
     skyU.uSunVeil.value.copy(sunVeil).multiplyScalar(0.36 * S.sun * w.day * high + 0.06 * S.sun * glowAmt * sunUp);
     const low = 1 - smooth(0.12, 0.3, sunEl); // le cœur du soleil n'existe que bas sur l'horizon
-    const dk = glowAmt * S.sunset;
+    // l'aube garde un ciel plus léger que le couchant (le soleil se lève derrière la vue de départ)
+    const dk = (w.dusk + 0.45 * w.dawn) * S.sunset;
     skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.36 * dk * low * smooth(-0.07, -0.005, sunEl));
     // le dégradé se renforce quand le soleil descend, et survit un peu au coucher (rémanence)
     const grad = dk * (0.55 + 0.45 * (1 - smooth(0.0, 0.25, sunEl)));

@@ -109,7 +109,7 @@ export class AsciiRenderer {
 
     const gl = renderer.getContext();
     this.maxDrawBuffers = gl.getParameter(gl.MAX_DRAW_BUFFERS);
-    if (this.maxDrawBuffers < 6) console.warn(`[sakura] carte graphique limitée à ${this.maxDrawBuffers} sorties simultanées (6 attendues) : le rendu peut être incomplet`);
+    if (this.maxDrawBuffers < 7) console.warn(`[sakura] carte graphique limitée à ${this.maxDrawBuffers} sorties simultanées (7 attendues) : le rendu peut être incomplet`);
 
     const palette = {
       uCatA: { value: Array.from({ length: CATS }, () => new THREE.Vector3()) },
