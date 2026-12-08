@@ -73,6 +73,27 @@ et crépite (2 sous-échantillons par case).
 | traînée | 0 | 0 | 0 |
 | tapis (seuil 8) | 0,8 | 0,3 | 4,8 |
 
+### Point d'arrêt (pause demandée) : reprendre ici
+Fait : étapes 0, 1, 2 du plan. Pas commencé : étape 3 (ciel), 4 (tapis : déjà 0,3 au couchant, à reconfirmer),
+5 (perf 1080p sous pluie sur secteur, tous les modes, captures `compare.mjs`).
+**Étape 3, cause du contour sombre** : `COMPOSITE_FRAG` fait `col = mix(behind, sky.rgb, skyVis)`, avec `behind` = `uBg`
+sombre et `skyVis` tiré d'un masque solide à la résolution des cases. À faire, dans l'ordre :
+1. `sky.js` `SKY_GLSL` : séparer le cœur et les halos du soleil bas (`uSunCore`) dans une variable globale `skyLight`
+   (`compress(base + soleil) − compress(base)`) ; `DEFAULT_SKY_GLSL` : `skyLight = 0` ; `skyFrag` : 2e sortie, `skyRT`
+   `count: 2`.
+2. Fond des montagnes (correction utilisateur) : passe « arrière-plan ». Les maillages de `landscape.js` (group, l. ~225)
+   activent un calque dédié ; `ascii.setBackdrop(layer, material)` : caméra limitée à ce calque, `scene.overrideMaterial`,
+   cible à la résolution des sous-échantillons en filtrage linéaire ; rgb = mélange `uBg` → teinte `rock`/`rockFar`
+   (≈ 0,2-0,3), a = couverture × (1 − 0,6 × lointain). Elle ne voit ni la couronne ni le tronc : pas de trou autour de
+   la couronne posée devant une montagne.
+3. Composition : `col = mix(sky.rgb, bd.rgb, bd.a)` partout, voile sans masque ; lumière du soleil et rayons × (1 − bd.a)
+   × (1 − masque doux des solides proches `glow.a`) ; étincelle des pétales idem ; liseré et éblouissement inchangés.
+4. Réglage `SKY.mountainBackdrop` (config + défauts) ; capture de jour, les deux versions côte à côte
+   (`shots/session5/montagnes-matiere-vs-ciel.png`) ; zoom du bord de couronne jour (0,35, face au soleil) et couchant.
+**Ouvert sur la stabilité** : herbe sur trajectoire au-dessus de 8 (déjà au-dessus avant : 15,6 / 16) ; plaine de
+nuit (glissement 0,21, des points épars clignotent au seuil du premier palier) ; couronne de nuit variable selon les
+passages (2 à 16). Pistes : intensité de la plaine de nuit hors du seuil du 1er palier, brins proches (`grass.js`).
+
 ## Session 4, phase 2 (8 décembre 2026) : terminée
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).
