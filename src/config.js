@@ -92,6 +92,7 @@ window.SAKURA_CONFIG = {
     rays: 1,                        // rayons crépusculaires entre les reliefs
     clouds: 1,                      // nuages fins (surtout au couchant)
     cloudsAsText: true,             // true : nuages en caractères ; false : nuages lisses, en lumière (comparaison)
+    mountainBackdrop: 1,            // fond des montagnes : leur matière sombre derrière leurs traits (0 = traits posés sur le ciel)
   },
 
   // --- Rendu et fluidité ----------------------------------------------

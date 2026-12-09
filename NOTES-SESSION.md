@@ -94,6 +94,25 @@ sombre et `skyVis` tiré d'un masque solide à la résolution des cases. À fair
 nuit (glissement 0,21, des points épars clignotent au seuil du premier palier) ; couronne de nuit variable selon les
 passages (2 à 16). Pistes : intensité de la plaine de nuit hors du seuil du 1er palier, brins proches (`grass.js`).
 
+### Reprise (9 décembre 2026) — étape 3 faite (commit « session 5, étape 3 »)
+- **Ciel** (`sky.js`) : la lumière du soleil bas (cœur + halos, `uSunCore`) sort à part dans `skyLight`
+  (`compress(ciel + soleil) − compress(ciel)`, la somme redonne le ciel d'avant) ; `skyFrag` a une 2e sortie,
+  `skyRT` `count: 2`. `DEFAULT_SKY_GLSL` déclare `skyLight = 0`.
+- **Arrière-plan** (`AsciiRenderer.setBackdrop(layer, force)`) : les objets du calque 2 sont rendus seuls dans une
+  cible 2× la résolution des cases, **MSAA 4**, filtrage linéaire (bords doux, aucune grille). `landscape.js` y met
+  un 2e maillage (même géométrie) avec la matière : `rock → rockFar` × teinte, mêlée à la brume (0,3 → 0,7 au
+  loin) × 0,3 × lumière du ciel ; opacité 1 → 0,7 au loin (le ciel transparaît). Il ne voit ni la couronne ni le
+  tronc : derrière la couronne posée devant une montagne, le fond continue.
+- **Composition** : `col = ciel × (1 − a) + fond` partout ; plus de `mix(behind, ciel, masque par case)`. Voile de
+  brume sans masque. Seules la lumière du soleil (`skyLight`) et les rayons sont cachés : × (1 − masque doux des
+  solides proches = `smoothstep(0,03 ; 0,45 ; glow.a)` flouté avec le halo) × (1 − couverture des reliefs).
+- **Encre** : le trait d'un glyphe solide est opaque et garde sa couleur d'avant (encre posée sur le fond sombre
+  `uBg` + lueur d'horizon) ; entre les traits, le ciel. Étoiles, nuages et pétales en vol restent ajoutés au ciel.
+  Sans cela, un glyphe rose ajouté à un ciel gris clair délave.
+- Réglage `SKY.mountainBackdrop` (1 ; 0 = traits des montagnes posés sur le ciel, la couverture des reliefs cache
+  toujours le soleil). Les deux côte à côte : `shots/session5/montagnes-matiere-vs-ciel.png` (choix à toi).
+  Accès de test `__sakura.debug.fond(v)`. Zooms du bord : `node tools/crown-edge-zoom.mjs <html> <dossier>`.
+
 ## Session 4, phase 2 (8 décembre 2026) : terminée
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).

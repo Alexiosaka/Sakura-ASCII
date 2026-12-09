@@ -4,8 +4,9 @@
 //   scène ──(MRT ×6, sous-échantillonnée SS×SS par case)──► moyenne par case (+ barycentre des bords)
 //        ──► catégorie, palier choisi par l'encre, trait orienté / contour, variante ancrée, masque solide (ping-pong)
 //        ──► halo (source + flou H+V à pas constant en pixels) et « air » (masque solide, lointain, nuages)
-//        ──► ciel (fonction de la scène, 2× la résolution des cases) ──► rayons (au couchant)
-//        ──► glyphes à l'écran sur le ciel masqué, voile de brume, rayons, halo
+//        ──► ciel (fonction de la scène, 2× la résolution des cases) + lumière du soleil à part ──► rayons (au couchant)
+//        ──► arrière-plan (option : objets d'un calque choisi par la scène, MSAA, 2× la résolution des cases)
+//        ──► glyphes à l'écran sur le ciel tel qu'il est (et la matière de l'arrière-plan), voile, rayons, halo
 import * as THREE from 'three';
 import { buildGlyphAtlas } from './glyphAtlas.js';
 import {
@@ -51,13 +52,14 @@ export function hexToVec3(hex, out = new THREE.Vector3()) {
   return out.set(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
 
-function makeTarget(w, h, { count = 1, type = THREE.HalfFloatType, filter = THREE.NearestFilter, depth = false } = {}) {
+function makeTarget(w, h, { count = 1, type = THREE.HalfFloatType, filter = THREE.NearestFilter, depth = false, samples = 0 } = {}) {
   // profondeur lisible (reprojection, sondes de test) : texture plutôt que simple tampon
-  const depthTexture = depth ? new THREE.DepthTexture(w, h, THREE.UnsignedIntType) : null;
+  const depthTexture = depth && !samples ? new THREE.DepthTexture(w, h, THREE.UnsignedIntType) : null;
   if (depthTexture) depthTexture.minFilter = depthTexture.magFilter = THREE.NearestFilter;
   return new THREE.WebGLRenderTarget(w, h, {
     depthTexture,
     count,
+    samples,
     type,
     format: THREE.RGBAFormat,
     minFilter: filter,
@@ -191,7 +193,8 @@ export class AsciiRenderer {
     this.viewUniforms = view;
     this.composite = new Pass(COMPOSITE_FRAG, {
       tState: { value: null }, tState2: { value: null }, tAux: { value: null }, tGlow: { value: null }, tAtlas: { value: null },
-      tAir: { value: null }, tSky: { value: null }, tRays: { value: null },
+      tSky: { value: null }, tSkyLight: { value: null }, tRays: { value: null },
+      tBackdrop: { value: null }, uBackdrop: { value: 1 },
       uCellPx: { value: [1, 1] }, uOffsetPx: { value: [0, 0] }, uGrid: gridI,
       uBg: { value: new THREE.Vector3() }, uGlow: { value: O.glow }, uFlashGain: { value: O.flashGain },
       uHzColor: { value: new THREE.Vector3() }, uHzDir: { value: new THREE.Vector3(1, 0, 0) },
@@ -266,6 +269,17 @@ export class AsciiRenderer {
   setSky(glsl, uniforms) {
     this.sky?.material.dispose();
     this.sky = new Pass(skyFrag(glsl), { ...uniforms, ...this.viewUniforms, uSkySize: { value: new THREE.Vector2(1, 1) } });
+  }
+
+  /**
+   * Arrière-plan : les objets du calque `layer` (la scène les y met, avec un matériau qui écrit couleur
+   * prémultipliée et opacité) sont rendus seuls, sans grille (MSAA, filtrage linéaire), et posés sur le ciel
+   * derrière les glyphes. Leur couverture cache aussi la lumière du soleil et les rayons.
+   * strength 0 : couverture gardée pour ce masque, mais aucune couleur (glyphes posés sur le ciel).
+   */
+  setBackdrop(layer, strength = 1) {
+    this.backdropLayer = layer;
+    this.composite.uniforms.uBackdrop.value = strength;
   }
 
   /** Teinte des ombres (cases sombres) ; la teinte des lumières est setTint. */
@@ -393,7 +407,7 @@ export class AsciiRenderer {
   /** Taille d'une case en px CSS. */
   get cellCss() { return { w: this.atlas.cellW / this.dpr, h: this.atlas.cellH / this.dpr }; }
 
-  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT]; }
+  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT, this.backdropRT]; }
 
   _allocTargets() {
     const ss = this.o.supersample;
@@ -407,7 +421,9 @@ export class AsciiRenderer {
     this.glowA = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.glowB = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.probeRT = makeTarget(cols, rows, { type: THREE.UnsignedByteType });
-    this.skyRT = makeTarget(cols * 2, rows * 2, { filter: THREE.LinearFilter });
+    this.skyRT = makeTarget(cols * 2, rows * 2, { count: 2, filter: THREE.LinearFilter }); // ciel, lumière du soleil
+    // arrière-plan : 8 bits suffisent (fond sombre), MSAA 4 pour des bords doux sans grille
+    this.backdropRT = makeTarget(cols * 2, rows * 2, { type: THREE.UnsignedByteType, filter: THREE.LinearFilter, depth: true, samples: 4 });
     this.raysRT = makeTarget(cols, rows, { filter: THREE.LinearFilter });
     this.down.uniforms.uSS.value = ss;
     this.down.uniforms.uSrcSize.value = [cols * ss, rows * ss];
@@ -473,8 +489,23 @@ export class AsciiRenderer {
     c.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
     this.sky.uniforms.uSkySize.value.set(this.cols * 2, this.rows * 2);
     if (!this.skipSky) this.sky.render(r, this.skyRT);
-    c.tSky.value = this.skyRT.texture;
-    c.tAir.value = this.glowS.textures[1];
+    c.tSky.value = this.skyRT.textures[0];
+    c.tSkyLight.value = this.skyRT.textures[1];
+
+    // 5 bis. arrière-plan (reliefs) : seuls les objets de son calque, avec leur propre profondeur
+    r.setRenderTarget(this.backdropRT);
+    r.setClearColor(0x000000, 0);
+    r.clear(true, true, false);
+    if (this.backdropLayer != null) {
+      const mask = camera.layers.mask;
+      camera.layers.set(this.backdropLayer);
+      const ac = r.autoClear;
+      r.autoClear = false;
+      r.render(scene, camera);
+      r.autoClear = ac;
+      camera.layers.mask = mask;
+    }
+    c.tBackdrop.value = this.backdropRT.texture;
 
     // 6. rayons crépusculaires : seulement quand la scène en demande et que le soleil est devant la caméra
     c.uRayColor.value.set(0, 0, 0);

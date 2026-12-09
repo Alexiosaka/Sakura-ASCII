@@ -163,7 +163,14 @@ uniform vec2 uGlare;     // éblouissement : jour, couchant
 uniform float uCloudPix; // nuages en pixels (option ; 0 quand ils sont en caractères)
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
+// lumière du soleil bas (cœur et halos), sortie à part par la passe ciel
+vec3 skyLight = vec3(0.0);
+vec3 skyCompress(vec3 col) {
+  vec3 k = vec3(0.62);
+  return mix(col, k + (1.0 - k) * (1.0 - exp(-(col - k) / (1.0 - k))), step(k, col));
+}
 vec4 skyColor(vec3 dir) {
+  skyLight = vec3(0.0);
   float el = dir.y;
   vec2 h = dir.xz / max(length(dir.xz), 1e-4);
   vec3 col = uBg;
@@ -194,22 +201,27 @@ vec4 skyColor(vec3 dir) {
   grad = mix(uSkyHigh * 0.8 + uSkyMid * 0.25, grad, warm) * mix(0.4, 1.0, warm);
   col += grad * uDusk * above;
 
-  // soleil bas : cœur surexposé (≈ 1,6°) fondu dans deux halos, sans contour net ; coupé par l'horizon
+  // soleil bas : cœur surexposé (≈ 1,6°) fondu dans deux halos, sans contour net ; coupé par l'horizon.
+  // Rendu à part (skyLight) : c'est la seule lumière du ciel que les solides proches et les reliefs cachent.
   float core = exp(-ang * ang / (0.045 * 0.045));
   float halo = exp(-ang / 0.07);
   float halo2 = exp(-ang / 0.3);
-  col += uSunCore * (0.9 * core + 0.75 * halo + 0.22 * halo2) * smoothstep(-0.04, 0.005, el);
+  vec3 lit = col + uSunCore * (0.9 * core + 0.75 * halo + 0.22 * halo2) * smoothstep(-0.04, 0.005, el);
   glare = max(glare, uGlare.y * min(1.0, core + 0.6 * halo + 0.45 * halo2));
 
   // option : nuages fins en pixels (par défaut ils sont en caractères, dans la scène)
   if (uCloudPix > 0.0) {
     vec2 c = cloudField(dir, cloudQ(dir));
-    col = mix(col, mix(uCloudShade, uCloudLit, c.y), c.x * uCloudPix * 0.85);
+    vec3 cc = mix(uCloudShade, uCloudLit, c.y);
+    float ca = c.x * uCloudPix * 0.85;
+    col = mix(col, cc, ca);
+    lit = mix(lit, cc, ca);
   }
-  // hautes lumières compressées en douceur (le soleil ne sature jamais en disque blanc à bord net)
-  vec3 k = vec3(0.62);
-  col = mix(col, k + (1.0 - k) * (1.0 - exp(-(col - k) / (1.0 - k))), step(k, col));
-  return vec4(col, clamp(glare, 0.0, 1.0));
+  // hautes lumières compressées en douceur (le soleil ne sature jamais en disque blanc à bord net) ;
+  // lumière du soleil = ciel éclairé compressé − ciel de base compressé (la somme redonne le ciel d'avant)
+  vec3 base = skyCompress(col);
+  skyLight = max(skyCompress(lit) - base, 0.0);
+  return vec4(base, clamp(glare, 0.0, 1.0));
 }`;
 
 // Nuages en caractères : un dôme (rayon 200 m, au-delà des montagnes) ancré dans le monde ; seule la nappe

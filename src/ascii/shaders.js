@@ -537,6 +537,7 @@ export const DEFAULT_SKY_GLSL = /* glsl */ `
 uniform vec3 uBg;
 uniform vec3 uHzColor;
 uniform vec3 uHzDir;
+vec3 skyLight = vec3(0.0); // lumière du soleil cachée par les solides (aucune ici)
 vec4 skyColor(vec3 dir) {
   float el = dir.y;
   float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
@@ -547,16 +548,19 @@ vec4 skyColor(vec3 dir) {
 }`;
 
 // Passe ciel : à 2× la résolution des cases, filtrage linéaire. La scène fournit
-// vec4 skyColor(vec3 dir) : rgb = couleur du ciel dans cette direction, a = éblouissement (proximité du soleil 0–1).
+// vec4 skyColor(vec3 dir) : rgb = couleur du ciel dans cette direction, a = éblouissement (proximité du soleil 0–1),
+// et remplit vec3 skyLight : la lumière du soleil (s'ajoute au ciel), seule partie que les solides cachent.
 export function skyFrag(skyGlsl) {
   return /* glsl */ `
 ${VIEW_DIR_GLSL}
 uniform vec2 uSkySize;
 ${skyGlsl}
 layout(location = 0) out highp vec4 oColor;
+layout(location = 1) out highp vec4 oLight;
 void main() {
   vec2 uv = gl_FragCoord.xy / uSkySize;
   oColor = skyColor(viewDir(uv));
+  oLight = vec4(skyLight, 0.0);
 }`;
 }
 
@@ -611,16 +615,20 @@ float pickGlyph(vec4 st, vec4 st2) {
   return g;
 }`;
 
-// Passe finale : ciel (passe ciel, masqué par les solides), fond sombre derrière les solides,
-// voile de brume, rayons, halo additif, puis glyphes nets à la résolution de l'écran, avec
-// éblouissement près du soleil, liseré de contre-jour et pétales qui s'allument dans la lumière.
+// Passe finale : le ciel tel qu'il est partout (aucune découpe par case), le fond des reliefs (passe
+// arrière-plan : leur matière, au pixel, bords doux), voile de brume, puis la lumière du soleil et les rayons,
+// seuls cachés par un masque doux (solides proches flouté, reliefs) ; halo additif ; glyphes nets à la
+// résolution de l'écran, avec éblouissement près du soleil, liseré de contre-jour et pétales qui s'allument.
+// Le trait d'un glyphe solide garde sa couleur d'encre (posée sur le fond sombre) ; entre les traits, le ciel.
 export const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tState2;
 uniform sampler2D tAux;
 uniform sampler2D tGlow;
-uniform sampler2D tAir;
 uniform sampler2D tSky;
+uniform sampler2D tSkyLight;  // lumière du soleil (passe ciel, 2e sortie)
+uniform sampler2D tBackdrop;  // fond des reliefs : couleur prémultipliée, couverture (passe arrière-plan)
+uniform float uBackdrop;      // 0 : aucun fond (traits des reliefs posés sur le ciel)
 uniform sampler2D tRays;
 uniform sampler2D tAtlas;
 uniform ivec2 uCellPx;
@@ -651,22 +659,25 @@ void main() {
   vec2 uv = clamp(cellF / vec2(uGrid), 0.0, 1.0);
   vec3 dir = viewDir(uv);
   vec4 sky = texture(tSky, uv);
-  vec4 air = texture(tAir, uv);
   vec4 glow = texture(tGlow, uv);
-  // bord net (≈ une demi-case) : le masque bilinéaire est resserré, la silhouette reste celle des glyphes
-  float solid = smoothstep(0.25, 0.65, air.r);
-  float skyVis = 1.0 - solid;
-  // derrière les solides : fond sombre, avec un peu de la lueur d'horizon (comme avant la passe ciel)
+  // encre des glyphes solides : le fond sombre d'avant (fond + lueur d'horizon), sous le trait seulement
   float el = dir.y;
   float band = exp(-max(el + 0.01, 0.0) / 0.075) * smoothstep(-0.16, -0.01, el);
   vec2 hh = dir.xz / max(length(dir.xz), 1e-4);
   vec2 hs = uHzDir.xz / max(length(uHzDir.xz), 1e-4);
-  vec3 behind = uBg + uHzColor * band * (0.3 + 0.7 * pow(max(0.5 + 0.5 * dot(hh, hs), 0.0), 2.0));
-  vec3 col = mix(behind, sky.rgb, skyVis);
-  // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs, plaine), jamais devant le proche
+  vec3 ink = uBg + uHzColor * band * (0.3 + 0.7 * pow(max(0.5 + 0.5 * dot(hh, hs), 0.0), 2.0));
+  // fond : le ciel tel qu'il est ; devant lui, la matière des reliefs (au pixel, bords doux, sans grille)
+  vec4 bd = texture(tBackdrop, uv);
+  vec3 col = sky.rgb * (1.0 - bd.a * uBackdrop) + bd.rgb * uBackdrop;
+  // masque doux de ce qui cache le soleil : solides proches (flouté avec le halo) et reliefs (couverture
+  // de la passe arrière-plan, calculée même sans fond : opacité ≥ 0,7 même au plus lointain)
+  float near = smoothstep(0.03, 0.45, glow.a);
+  float hills = clamp(bd.a / 0.7, 0.0, 1.0);
+  col += texture(tSkyLight, uv).rgb * (1.0 - near) * (1.0 - hills);
+  // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs) ; sans masque
   float veil = exp(-abs(el - uVeil.x) / max(uVeil.y, 1e-3));
   vec3 veilCol = mix(uVeilColor, sky.rgb * length(uVeilColor) * 2.2, uHazeSky);
-  col += veilCol * veil * clamp(skyVis + air.g * 1.4, 0.0, 1.0);
+  col += veilCol * veil;
   // rayons crépusculaires : le ciel et l'air lointain s'éclairent en faisceaux
   if (dot(uRayColor, uRayColor) > 0.0) {
     vec4 r = texture(tRays, uv);
@@ -679,10 +690,9 @@ void main() {
     float s = sin(th * 5.0 + 1.3) * 0.55 + sin(th * 11.0 + 4.1) * 0.3 + sin(th * 19.0 + 2.2) * 0.15;
     float beams = 0.35 + 0.65 * smoothstep(-0.6, 0.9, s);
     float away = smoothstep(0.03, 0.14, acos(clamp(dot(dir, uRayDir), -1.0, 1.0)));
-    // dans le ciel et un peu dans la brume lointaine, jamais devant le relief lui-même
-    col += uRayColor * pow(r.r, 1.6) * fall * beams * away * clamp(skyVis + air.g * 0.25, 0.0, 1.0);
+    // dans le ciel et un peu dans la brume lointaine, jamais devant le relief lui-même (masque doux)
+    col += uRayColor * pow(r.r, 1.6) * fall * beams * away * (1.0 - near) * (1.0 - 0.75 * hills);
   }
-  col += glow.rgb * uGlow;
   hazeNow = mix(uHaze, sky.rgb * 1.6, uHazeSky * 0.6);
   ivec2 size = uGrid * uCellPx;
   if (px.x >= 0 && px.y >= 0 && px.x < size.x && px.y < size.y) {
@@ -702,17 +712,21 @@ void main() {
         gc = mix(gc, gc * 1.25 + uGlare, glare);
         if (petal) {
           // un pétale qui traverse la lumière s'allume (doré-rose)
-          gc += uBacklight * uPetalSpark * glare * (0.5 + 0.5 * skyVis);
+          gc += uBacklight * uPetalSpark * glare * (0.5 + 0.5 * (1.0 - near));
         } else {
           // liseré de contre-jour : une case solide au bord du ciel (masque flouté < 1) près du soleil
           float edge = clamp((1.0 - glow.a) * 1.6, 0.0, 1.0) * st2.w;
           float wrap = clamp(edge * glare * 2.3, 0.0, 1.0);
           gc = mix(gc, uBacklight * (0.55 + 0.6 * lum(gc)) + gc * 0.35, wrap * step(0.001, dot(uBacklight, uBacklight)));
         }
-        col += a * gc * (1.0 + aux.z * uFlashGain);
+        // trait d'un solide : opaque, couleur d'encre d'avant ; étoiles, nuages et pétales en vol s'ajoutent au ciel
+        int fam = int(st.y + 0.5);
+        float op = (petal || fam == 3 || fam == 8) ? 0.0 : a;
+        col = mix(col, ink, op) + a * gc * (1.0 + aux.z * uFlashGain);
       }
     }
   }
+  col += glow.rgb * uGlow;
   oColor = vec4(col, 1.0);
 }`;
 

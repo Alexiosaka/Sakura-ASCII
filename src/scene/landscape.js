@@ -153,14 +153,52 @@ function gullyField(rng, R, lambda) {
   };
 }
 
-export function createLandscape(U, { strength = 1, decor = 1 } = {}) {
+// Fond des reliefs (passe arrière-plan du rendu ASCII, calque à part) : leur matière, sombre, posée derrière
+// leurs glyphes à la place du ciel. Teinte du relief (proche → lointain) mêlée à la brume, plus transparente
+// au loin (le ciel transparaît : perspective aérienne). Couleur prémultipliée, opacité en alpha.
+const BACKDROP_VERT = /* glsl */ `
+in float aLayer;
+out float vLayer;
+void main() {
+  vLayer = aLayer;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const BACKDROP_FRAG = /* glsl */ `
+uniform vec3 uRock;
+uniform vec3 uRockFar;
+uniform vec3 uTint;
+uniform vec3 uHazeCol;
+uniform float uSkyLight;
+uniform float uTone;   // force de la matière (≈ 0,3 : elle reste un fond)
+in float vLayer;
+layout(location = 0) out highp vec4 oColor;
+void main() {
+  vec3 c = mix(uRock, uRockFar, vLayer) * uTint;
+  c = mix(c, uHazeCol, 0.3 + 0.4 * vLayer) * uTone * mix(0.45, 1.0, clamp((uSkyLight - 0.55) / 0.45, 0.0, 1.0));
+  float a = 1.0 - 0.3 * vLayer;
+  oColor = vec4(c * a, a);
+}`;
+
+/**
+ * backdrop : { layer, rock, rockFar ('#rrggbb'), tone } — fond des reliefs rendu sur ce calque (null : aucun).
+ */
+export function createLandscape(U, { strength = 1, decor = 1, backdrop = null } = {}) {
   const group = new THREE.Group();
   const uniforms = { ...U, uLandI: { value: strength * Math.min(1.6, 0.6 + 0.4 * decor) }, uSkyLight: { value: 1 }, uDaylight: { value: 1 } };
   const material = asciiShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms });
-  let mesh = null;
+  // couleurs écrites telles quelles (sRGB direct, comme tout le rendu ASCII)
+  const hx = (h) => { const n = parseInt(h.slice(1), 16); return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+  const bdUniforms = {
+    uRock: { value: hx(backdrop?.rock || '#808080') }, uRockFar: { value: hx(backdrop?.rockFar || '#808080') },
+    uTint: { value: new THREE.Vector3(1, 1, 1) }, uHazeCol: { value: new THREE.Vector3(0.3, 0.33, 0.4) },
+    uSkyLight: uniforms.uSkyLight, uTone: { value: backdrop?.tone ?? 0.3 },
+  };
+  const bdMaterial = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: BACKDROP_VERT, fragmentShader: BACKDROP_FRAG, uniforms: bdUniforms, side: THREE.DoubleSide });
+  let mesh = null, bdMesh = null;
 
   function build(seed) {
     if (mesh) { group.remove(mesh); mesh.geometry.dispose(); }
+    if (bdMesh) { group.remove(bdMesh); bdMesh = null; }
     if (strength <= 0) return;
     const rng = createRng(`${seed}/landscape`);
     const pos = [], nrm = [], lay = [], rad = [], crest = [], look = [], slope = [], idx = [];
@@ -226,6 +264,13 @@ export function createLandscape(U, { strength = 1, decor = 1 } = {}) {
     mesh.frustumCulled = false;
     material.side = THREE.DoubleSide;
     group.add(mesh);
+    if (backdrop) {
+      // même géométrie, seulement sur le calque de l'arrière-plan (invisible pour le rendu de la scène)
+      bdMesh = new THREE.Mesh(geo, bdMaterial);
+      bdMesh.frustumCulled = false;
+      bdMesh.layers.set(backdrop.layer);
+      group.add(bdMesh);
+    }
   }
 
   return {
@@ -235,5 +280,7 @@ export function createLandscape(U, { strength = 1, decor = 1 } = {}) {
     setSkyLight(v) { uniforms.uSkyLight.value = v; },
     /** Part du soleil dans la lumière principale (1 jour, 0 nuit). */
     setDaylight(v) { uniforms.uDaylight.value = v; },
+    /** Fond des reliefs : teinte de l'éclairage et couleur de la brume (Vector3). */
+    setBackdropLight(tint, haze) { bdUniforms.uTint.value.copy(tint); bdUniforms.uHazeCol.value.copy(haze); },
   };
 }

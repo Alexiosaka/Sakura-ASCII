@@ -115,8 +115,12 @@ scene.add(grass.mesh);
 const sky = createSky(U, cfg);
 scene.add(sky.group);
 ascii.setSky(sky.skyGlsl, sky.skyUniforms);
-const landscape = createLandscape(U, { strength: cfg.LANDSCAPE, decor: DB });
+// fond des reliefs : leur matière derrière leurs glyphes (passe arrière-plan, calque 2) ; sans lui, le ciel
+const BACKDROP_LAYER = 2;
+const landscape = createLandscape(U, { strength: cfg.LANDSCAPE, decor: DB,
+  backdrop: { layer: BACKDROP_LAYER, rock: C.rock, rockFar: C.rockFar, tone: 0.3 } });
 scene.add(landscape.group);
+ascii.setBackdrop(BACKDROP_LAYER, cfg.SKY.mountainBackdrop);
 
 const hud = createHud({ helpSeconds: cfg.HELP_SECONDS, reducedMotion });
 messages.forEach((m) => { hud.notify(m, 20); console.warn(`[sakura] ${m}`); });
@@ -292,6 +296,7 @@ function applyCycles() {
   landscape.setDaylight(s.daylight);
   // brume : suit la lumière du ciel (plus sombre la nuit) et la teinte de l'éclairage
   ascii.setHaze(hazeNow.copy(hazeBase).multiply(s.tint).multiplyScalar(0.5 + 0.5 * s.skyLight));
+  landscape.setBackdropLight(s.tint, hazeNow);
   ground.setSkyLight(s.skyLight);
   // tapis de pétales sous la couronne : présent en floraison, épais pendant la chute, fond au repos
   const p = cycles.bloom;
@@ -554,6 +559,8 @@ window.__sakura = {
   debug: {
     nuages: (on) => { sky.group.children[3].visible = on && cfg.SKY.clouds > 0 && cfg.SKY.cloudsAsText; },
     reliefs: (on) => { landscape.group.visible = on; },
+    /** fond des montagnes : 1 = leur matière, 0 = traits posés sur le ciel (comparaison) */
+    fond: (v) => ascii.setBackdrop(BACKDROP_LAYER, v),
     sol: (on) => { ground.mesh.visible = on; },
     ciel: (on) => { ascii.skipSky = !on; },
     /** diagnostic de la stabilisation : { denoise, hyst, hystK, famKeep, flowerKeep, varKeep, lineHystK, contourHyst } ; null = départ */
