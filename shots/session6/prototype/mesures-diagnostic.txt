@@ -1,0 +1,39 @@
+===== avant (session 5)
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+page.evaluate: TypeError: __sakura.atlasInk is not a function
+    at eval (eval at evaluate (:370:30), <anonymous>:23:30)
+    at async <anonymous>:381:23
+    at C:\Users\Franck\Desktop\Sakura ASCII\tests\verify.mjs:470:28 {
+  log: []
+}
+
+Node.js v26.13.1
+===== A sans choix par la forme
+  jour : 229 images, 22.8 i/s pendant la mesure
+OK    glissement jour proche : S ≥ 0.3 — S 0.552 (décalée 0.751 / non décalée 0.199), 46084 cases informatives (34.8 %), renouvellement 0.974
+OK    glissement jour sol : S ≥ 0.3 — S 0.407 (décalée 0.695 / non décalée 0.288), 35161 cases informatives (13.9 %), renouvellement 0.986
+OK    glissement jour plaine : S ≥ 0.3 — S 0.511 (décalée 0.719 / non décalée 0.208), 88662 cases informatives (32.3 %), renouvellement 0.967
+OK    glissement jour lointain : S ≥ 0.3 — S 0.708 (décalée 0.803 / non décalée 0.095), 181707 cases informatives (56.2 %), renouvellement 0.971
+     couronne : S 0.4 (décalée 0.4 / non décalée 0), 5 cases informatives (2.6 %), renouvellement 1.2 (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.144 (décalée 0.483 / non décalée 0.339), 93020 cases informatives (54.1 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.142 (décalée 0.528 / non décalée 0.386), 104731 cases informatives (36.1 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.163 (décalée 0.233 / non décalée 0.396), 63135 cases informatives (61.7 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.188 (décalée 0.314 / non décalée 0.126), 86313 cases informatives (87.1 %), déplacement attendu médian 82 cases
+     couronne à 120 images (information) : S 0.197 (décalée 0.462 / non décalée 0.265), 52623 cases informatives (55.7 %), déplacement attendu médian 10 cases
+OK    glissement jour tronc à 120 images : S ≥ 0.3 — S 0.425 (décalée 0.476 / non décalée 0.051), 7049 cases informatives (77.2 %), déplacement attendu médian 4 cases
+OK    allers-retours jour sur trajectoire ≤ 6 — 5.12 {"fleurs":2.3,"bois":3.19,"herbe":5.17,"roche":6.33,"tapis":0.09,"plaine":7.96,"brume":30.07}
+     fourmillement : trajectoire 3×3 (critère) 5.12 | trajectoire stricte 327.97 {"fleurs":31.45,"bois":13.18,"herbe":209.59,"roche":628.64,"tapis":1.81,"plaine":1087.47,"brume":675.12} | stricte centrée 10.46 {"fleurs":5.89,"bois":10.08,"herbe":15.05,"roche":2.63,"tapis":1.94,"plaine":null,"brume":null} (22.5 % des points) | case d'écran 79.8
+OK    allers-retours jour : tapis ≤ 8 — 0.09 (233 cases)
+ÉCHEC allers-retours jour : roche ≤ 5 — 6.33 (3770 cases)
+OK    allers-retours jour : herbe ≤ 8 — 5.17 (10599 cases)
+     sur trajectoire, par bande de profondeur : {"proche":11.88,"sol":2.24,"plaine":5.45,"lointain":6.75,"couronne":2.3,"tronc":3.19}
+     pour information, le long du contenu suivi par le rendu : 25.76 {"fleurs":2.25,"bois":5.86,"herbe":44.65,"roche":2.99,"tapis":0,"plaine":0.78,"brume":3.08} ; 81.6 % des cases suivies
+     pour information, case d'écran par case d'écran : 79.8 par seconde simulée {"fleurs":8.36,"bois":10.88,"herbe":30.07,"roche":183.56,"tapis":1.81,"plaine":330.27,"brume":461.48} (30.38 par seconde réelle, comme en session 4)
+OK    traînée jour : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 3.39 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 0.79
+OK    console sans erreur
+FIN

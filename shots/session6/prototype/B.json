@@ -1,0 +1,15 @@
+{
+ "name": "B",
+ "sets": {
+  "SHAPES.dotRows": 2
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "B-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

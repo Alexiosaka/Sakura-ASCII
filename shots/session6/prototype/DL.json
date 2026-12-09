@@ -1,0 +1,17 @@
+{
+ "name": "DL",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "CELL_WIDTH": 9,
+  "SHAPES.longStroke": 1.8
+ },
+ "grid": {
+  "cols": 177,
+  "rows": 100
+ },
+ "shots": [
+  "DL-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

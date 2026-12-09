@@ -1,0 +1,17 @@
+{
+ "name": "recommandee",
+ "sets": {
+  "SHAPES.sdfDots": true
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "recommandee-jour.png",
+  "recommandee-couchant.png",
+  "recommandee-nuit.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

@@ -1,0 +1,15 @@
+{
+ "name": "avant",
+ "sets": {},
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "avant-jour.png",
+  "avant-couchant.png",
+  "avant-nuit.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

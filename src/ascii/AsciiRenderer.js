@@ -6,12 +6,14 @@
 //        ──► halo (source + flou H+V à pas constant en pixels) et « air » (masque solide, lointain, nuages)
 //        ──► ciel (fonction de la scène, 2× la résolution des cases) + lumière du soleil à part ──► rayons (au couchant)
 //        ──► arrière-plan (option : objets d'un calque choisi par la scène, MSAA, 2× la résolution des cases)
-//        ──► glyphes à l'écran sur le ciel tel qu'il est (et la matière de l'arrière-plan), voile, rayons, halo
+//        ──► fond doux (couleur atténuée de chaque objet, à la résolution des sous-échantillons)
+//        ──► glyphes et formes dessinées à l'écran sur le ciel tel qu'il est (et la matière de l'arrière-plan,
+//            et le fond doux), voile, rayons, halo
 import * as THREE from 'three';
 import { buildGlyphAtlas } from './glyphAtlas.js';
 import {
   FULLSCREEN_VERT, DOWNSAMPLE_FRAG, STATE_FRAG, GLOW_SRC_FRAG, GLOW_H_FRAG, GLOW_V_FRAG, COMPOSITE_FRAG, PROBE_FRAG,
-  RAYS_FRAG, DEFAULT_SKY_GLSL, skyFrag,
+  RAYS_FRAG, PAINT_FRAG, STROKE_FRAG, DEFAULT_SKY_GLSL, skyFrag,
   CATS, MAX_LEVELS, MAX_VARIANTS, ORIENTED_GLYPHS, CONTOUR_GLYPHS,
 } from './shaders.js';
 
@@ -98,6 +100,12 @@ export class AsciiRenderer {
       // stabilisation (mémoire qui suit la scène) : maintien de famille, hystérésis de variante (0,5 = aucune),
       // de trait (multiplicateur) et de contour ; écart relatif de profondeur toléré pour garder le lien
       famKeep: 0.7, flowerKeep: 0.1, varKeep: 1.2, lineHystK: 2, contourHyst: 0.08, linkTol: 0.2,
+      // formes dessinées (session 6) : voir SHAPES dans le bloc de réglages ; cellWidth 0 = largeur de la police
+      shapes: { dot: [0.3, 0.45, 0.6, 0.75, 0.9], dotRows: 1, dash: [0.45, 0.7, 0.95], stroke: 0.28, sdfDots: false, longStroke: 1, byShape: false },
+      cellWidth: 0, paintStrength: 0, paintSoftness: 1, warmColor: '#ffd29a',
+      // choix par la forme : candidats par famille (null = aucun), exposant de contraste, marge de maintien
+      shapeCandidates: [], shapeContrast: 1.6, shapeKeep: 0.25,
+      dotBand: 0.05, // ronds au rayon continu : zone morte de l'intensité affichée
       ...o,
     };
     const O = this.o;
@@ -112,6 +120,7 @@ export class AsciiRenderer {
     O.lineCov = fill(O.lineCov, CATS, 0);
     O.hystK = fill(O.hystK, CATS, 1);
     O.lineMinK = fill(O.lineMinK, CATS, 1);
+    O.paintAmount = fill(O.paintAmount, CATS, 0);
     this.cols = 1; this.rows = 1; this.dpr = 0;
     this.atlas = null;
     this.reset = true;
@@ -181,6 +190,9 @@ export class AsciiRenderer {
       uDenoise: { value: O.denoise },
       uFamKeep: { value: O.famKeep }, uFlowerKeep: { value: O.flowerKeep }, uVarKeep: { value: O.varKeep },
       uLineHystK: { value: O.lineHystK }, uContourHyst: { value: O.contourHyst },
+      uByShape: { value: O.shapes.byShape ? 1 : 0 }, tShapeTab: { value: null },
+      uShapeContrast: { value: O.shapeContrast }, uShapeKeep: { value: O.shapeKeep },
+      uDotBand: { value: O.shapes.sdfDots ? O.dotBand : 0 },
       ...this.depthUniforms,
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
@@ -203,6 +215,23 @@ export class AsciiRenderer {
       uGlare: { value: new THREE.Vector3() }, uBacklight: { value: new THREE.Vector3() }, uPetalSpark: { value: 0 },
       ...view, ...palette, ...glyphU,
     });
+    // fond doux : mêmes couleurs de famille que les glyphes
+    this.paint = new Pass(PAINT_FRAG, {
+      tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tCat3: { value: null }, tOriented: { value: null }, tExtra: { value: null },
+      uPaintAmt: { value: O.paintAmount.slice() }, uPaintStrength: { value: O.paintStrength },
+      uExpo: this.state.uniforms.uExpo, uExposure: this.state.uniforms.uExposure, uAerial: this.state.uniforms.uAerial,
+      ...palette,
+    });
+    const cu0 = this.composite.uniforms;
+    Object.assign(cu0, {
+      tPaint: { value: null }, uPaintSoft: { value: O.paintSoftness },
+      tCellCat: { value: null }, tMoment: { value: null }, tCellExtra: { value: null },
+      uSdfDots: { value: O.shapes.sdfDots ? 1 : 0 }, uDotRows: { value: O.shapes.dotRows },
+      uDotSize: { value: new THREE.Vector2(O.shapes.dot[0], O.shapes.dot[O.shapes.dot.length - 1]) },
+      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null },
+      uWarmColor: { value: hexToVec3(O.warmColor) },
+    });
+    this.stroke = new Pass(STROKE_FRAG, { tState: { value: null }, tState2: { value: null }, tCellExtra: { value: null }, uGrid: gridI });
     this.rays = new Pass(RAYS_FRAG, { tAir: { value: null }, uSunUV: this.composite.uniforms.uSunUV, uAspect: { value: 1 }, uGrid: gridI });
     this.sunDir = new THREE.Vector3(0, -1, 0); // direction du soleil (monde), pour les rayons
     this.rayColor = new THREE.Vector3();
@@ -242,6 +271,9 @@ export class AsciiRenderer {
 
   setGlow(g) { this.composite.uniforms.uGlow.value = g; }
 
+  /** Force du fond doux (0 = aucun : formes posées sur le ciel), réglée à chaque image (plus faible la nuit). */
+  setPaint(strength) { this.paint.uniforms.uPaintStrength.value = strength; }
+
   /**
    * Stabilisation dans le temps (diagnostic) : { denoise, hyst, hystAbs, hystK (nombre ou tableau), famKeep,
    * flowerKeep, varKeep, lineHystK, contourHyst }. Sans argument : valeurs de départ.
@@ -260,6 +292,7 @@ export class AsciiRenderer {
     u.uLineHystK.value = d.lineHystK ?? O.lineHystK;
     u.uContourHyst.value = d.contourHyst ?? O.contourHyst;
     u.uLinkTol.value = d.linkTol ?? O.linkTol;
+    u.uShapeKeep.value = d.shapeKeep ?? O.shapeKeep;
   }
 
   /**
@@ -331,9 +364,11 @@ export class AsciiRenderer {
     rampsUsed.forEach((r) => r.forEach((lvl) => lvl.forEach(idx)));
     [...orientedGlyphs.slice(0, 6), ...groundGlyphs.slice(0, 4)].forEach(idx);
     familyGlyphs.forEach((set) => set && set.forEach((c) => c && idx(c)));
+    (this.o.shapeCandidates || []).forEach((set) => set && set.forEach(idx));
     if (contourGlyphs) contourGlyphs.forEach(idx);
     if (this.atlas) this.atlas.texture.dispose();
-    this.atlas = buildGlyphAtlas(chars, { fontSize: this.o.fontSize, fontFamily: this.o.fontFamily, fontWeight: this.o.fontWeight, lineHeight: this.o.lineHeight, dpr });
+    this.atlas = buildGlyphAtlas(chars, { fontSize: this.o.fontSize, fontFamily: this.o.fontFamily, fontWeight: this.o.fontWeight, lineHeight: this.o.lineHeight, dpr,
+      cellWidth: this.o.cellWidth, shapes: this.o.shapes });
     const ink = this.atlas.ink;
 
     // 2. rampes rangées par encre croissante ; position d'encre de chaque palier (0–1)
@@ -376,9 +411,28 @@ export class AsciiRenderer {
     ct.fill(-1);
     if (contourGlyphs) contourGlyphs.slice(0, CONTOUR_GLYPHS).forEach((c, i) => { ct[i] = idx(c); });
 
+    // 4. choix par la forme : vecteur de forme de chaque glyphe, candidats par famille
+    //    (une seule texture : la passe d'état est déjà à 15 textures sur 16)
+    const tw = Math.max(16, chars.length);
+    const td = new Float32Array(tw * (CATS + 1) * 4);
+    this.atlas.shape.forEach((z, i) => td.set(z, i * 4));
+    (this.o.shapeCandidates || []).forEach((set, cat) => {
+      if (!set || cat >= CATS) return;
+      const list = set.slice(0, 16), row = (cat + 1) * tw;
+      list.forEach((c, k) => { td[(row + k) * 4] = idx(c); });
+      td[row * 4 + 1] = list.length;
+    });
+    this.shapeTab?.dispose();
+    this.shapeTab = new THREE.DataTexture(td, tw, CATS + 1, THREE.RGBAFormat, THREE.FloatType);
+    this.shapeTab.minFilter = this.shapeTab.magFilter = THREE.NearestFilter;
+    this.shapeTab.needsUpdate = true;
+    this.state.uniforms.tShapeTab.value = this.shapeTab;
+
     this.atlas.chars = chars;
     this.composite.uniforms.tAtlas.value = this.atlas.texture;
     this.composite.uniforms.uCellPx.value = [this.atlas.cellW, this.atlas.cellH];
+    this.composite.uniforms.uStrokePx.value = Math.max(1, this.o.shapes.stroke * this.atlas.cellW);
+    this.composite.uniforms.uWarmGlyph.value = chars.indexOf('✧');
     this.dpr = dpr;
   }
 
@@ -407,7 +461,7 @@ export class AsciiRenderer {
   /** Taille d'une case en px CSS. */
   get cellCss() { return { w: this.atlas.cellW / this.dpr, h: this.atlas.cellH / this.dpr }; }
 
-  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT, this.backdropRT]; }
+  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT, this.backdropRT, this.paintRT, this.strokeRT]; }
 
   _allocTargets() {
     const ss = this.o.supersample;
@@ -425,6 +479,9 @@ export class AsciiRenderer {
     // arrière-plan : 8 bits suffisent (fond sombre), MSAA 4 pour des bords doux sans grille
     this.backdropRT = makeTarget(cols * 2, rows * 2, { type: THREE.UnsignedByteType, filter: THREE.LinearFilter, depth: true, samples: 4 });
     this.raysRT = makeTarget(cols, rows, { filter: THREE.LinearFilter });
+    // fond doux : 8 bits, filtrage linéaire, à la résolution des sous-échantillons
+    this.paintRT = makeTarget(cols * ss, rows * ss, { type: THREE.UnsignedByteType, filter: THREE.LinearFilter });
+    this.strokeRT = makeTarget(cols, rows, { type: THREE.UnsignedByteType }); // traits longs : résumé par case
     this.down.uniforms.uSS.value = ss;
     this.down.uniforms.uSrcSize.value = [cols * ss, rows * ss];
     const du = this.depthUniforms;
@@ -470,6 +527,11 @@ export class AsciiRenderer {
     const st = this.sceneRT.textures;
     d.tData.value = st[0]; d.tCat.value = st[1]; d.tOriented.value = st[2]; d.tCat2.value = st[3]; d.tExtra.value = st[4]; d.tCat3.value = st[5];
     this.down.render(r, this.cellRT);
+
+    // 2 bis. fond doux (à la résolution des sous-échantillons)
+    const pu = this.paint.uniforms;
+    pu.tData.value = st[0]; pu.tCat.value = st[1]; pu.tOriented.value = st[2]; pu.tCat2.value = st[3]; pu.tExtra.value = st[4]; pu.tCat3.value = st[5];
+    this.paint.render(r, this.paintRT);
 
     // 3. catégories, paliers, traits, variantes + hystérésis
     const s = this.state.uniforms;
@@ -541,6 +603,14 @@ export class AsciiRenderer {
     c.tAux.value = this.stateA.textures[1];
     c.tState2.value = this.stateA.textures[2];
     c.tGlow.value = this.glowB.texture;
+    c.tPaint.value = this.paintRT.texture;
+    if (this.o.shapes.longStroke > 1.001) {
+      const su = this.stroke.uniforms;
+      su.tState.value = this.stateA.textures[0]; su.tState2.value = this.stateA.textures[2]; su.tCellExtra.value = this.cellRT.textures[4];
+      this.stroke.render(r, this.strokeRT);
+    }
+    c.tStroke.value = this.strokeRT.texture;
+    c.tCellCat.value = this.cellRT.textures[1]; c.tMoment.value = this.cellRT.textures[5]; c.tCellExtra.value = this.cellRT.textures[4];
     this.composite.render(r, null);
 
     r.setRenderTarget(prevTarget);

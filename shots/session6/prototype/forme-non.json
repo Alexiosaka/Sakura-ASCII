@@ -1,0 +1,16 @@
+{
+ "name": "forme-non",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "SHAPES.byShape": false
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "forme-non-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

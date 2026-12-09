@@ -1,0 +1,16 @@
+{
+ "name": "fond-0.2",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "PAINT.strength": 0.2
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "fond-0.2-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

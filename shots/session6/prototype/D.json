@@ -1,0 +1,16 @@
+{
+ "name": "D",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "CELL_WIDTH": 9
+ },
+ "grid": {
+  "cols": 177,
+  "rows": 100
+ },
+ "shots": [
+  "D-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

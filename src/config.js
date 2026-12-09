@@ -15,38 +15,65 @@ window.SAKURA_CONFIG = {
   FONT_WEIGHT: "bold",              // "bold" (gras : plus d'encre, lisible en petit) ou "normal"
   FONT_FAMILY: 'Menlo, Consolas, "Courier New", monospace', // polices locales uniquement, monospace en dernier recours
   LINE_HEIGHT: 1.0,                 // hauteur d'une ligne de caractères, en multiple de FONT_SIZE
+  CELL_WIDTH: 0,                    // largeur d'une case en px (0 = celle de la police, ≈ 5 px en 9 px) ;
+                                    //   9 = cases presque carrées, comme une trame de points (moins de colonnes)
+
+  // Formes dessinées : ces caractères ne viennent pas de la police, ils sont dessinés à la taille de la case
+  // et s'emploient dans les rampes et les traits ci-dessous comme n'importe quel caractère :
+  //   ronds  · ∙ • ● ⬤  (5 tailles : SHAPES.dot)      rond chaud ✧ (reflet, taille ⬤)
+  //   tirets ‐ – —      (3 longueurs : SHAPES.dash)   traits ─ ╲ │ ╱ (horizontal, descendant, vertical, montant)
+  //   petit trait vertical ╵
+  SHAPES: {
+    dot: [0.25, 0.38, 0.5, 0.62, 0.75], // diamètre des 5 ronds, en part du pas de la trame (largeur de case)
+    dotRows: 1,                     // ronds et tirets par case, empilés (2 : trame presque carrée en cases 5 × 9)
+    dash: [0.45, 0.7, 0.95],        // longueur des 3 tirets, en part de la largeur de case
+    stroke: 0.28,                   // épaisseur des traits et tirets, en part de la largeur de case (1 px au moins)
+    sdfDots: true,                  // true : ronds des fleurs dessinés au rayon continu (suit la lumière sans paliers),
+                                    //   décalés vers l'intérieur au bord de la couronne ; false : les 5 ronds ci-dessus
+    longStroke: 1,                  // longueur des traits des rameaux et des brins, en hauteur de case (1 = dans la case) ;
+                                    //   1.8 = brins fins plus longs qu'une case (coûteux : 30 i/s au couchant en 1080p
+                                    //   sur une carte modeste avec les cases fines ; tenu avec CELL_WIDTH 9)
+    byShape: false,                 // bords de l'écorce et des reliefs : caractère choisi d'après la forme du bord
+                                    //   (bords plus nets, mais la roche fourmille en rotation : 19 contre 6 sans, session 6)
+  },
+  // Fond doux : sous les formes, chaque objet laisse sa couleur, atténuée et lissée (aucune grille)
+  PAINT: {
+    strength: 0.35,                 // force du fond (0 = formes sur le ciel, comme avant ; 1 = très présent)
+    night: 0.45,                    // la nuit, la force est multipliée par ceci (la nuit reste sombre)
+    softness: 1,                    // flou du fond, en sous-échantillons (0 = net)
+  },
 
   // Rampes : paliers de densité, une par famille. Chaque palier est un TABLEAU de caractères ;
   // quand il y en a plusieurs, la scène choisit lequel (un motif ancré dans le monde : les variantes
-  // glissent avec elle, sans scintiller). Tous les caractères ASCII imprimables sont permis.
-  // L'ordre n'a pas d'importance : les paliers sont rangés automatiquement selon l'encre réelle
-  // de chaque glyphe dans la police trouvée (premier palier vide [" "] conseillé).
-  RAMP_BLOSSOM: [[" "], ["."], [","], [":"], [";"], ["*"], ["o"], ["%"], ["&"], ["@"]], // fleurs : formes rondes, une seule lettre (o)
-  RAMP_WOOD: [[" "], ["."], ["'"], [":"], ["!"], ["i"], ["|", "l"], ["[", "]"], ["#"]],       // écorce : fibres verticales, sans lettres
-  RAMP_GRASS: [[" "], [",", "."], ["'", "`"], ["\""], ["!"], ["i"], ["|"], ["l"]],          // herbe : brins qui s'allongent ; variantes de même encre à hauteurs différentes (pas de rangées)
-  RAMP_PLAIN: [[" "], [".", ","], ["'", "`"], [":", ";"]],                                                   // plaine lointaine : semis léger, deux variantes par palier
+  // glissent avec elle, sans scintiller). Tous les caractères ASCII imprimables sont permis, plus les
+  // formes dessinées ci-dessus. L'ordre n'a pas d'importance : les paliers sont rangés automatiquement
+  // selon l'encre réelle de chaque glyphe (premier palier vide [" "] conseillé).
+  RAMP_BLOSSOM: [[" "], ["·"], ["∙"], ["•"], ["●"], ["⬤", "⬤", "⬤", "⬤", "⬤", "⬤", "⬤", "✧"]], // fleurs : ronds qui grossissent avec la lumière ; 1 sur 8 du plus gros est un reflet chaud
+  RAMP_WOOD: [[" "], ["."], ["'"], [":"], ["!"], ["i"], ["|", "l"], ["[", "]"], ["#"]],       // écorce : fibres verticales, sans lettres (matière : caractères)
+  RAMP_GRASS: [[" "], ["·"], ["╵"], ["∙"], ["│"]],                                            // herbe rase et semis : points fins et petits traits
+  RAMP_PLAIN: [[" "], ["·", "‐"], ["–", "∙"], ["—"]],                                         // plaine lointaine : tirets et points fins, comme une eau calme
   RAMP_ROCK: [[" "], ["'", "`"], [":", ";"], ["=", "+"], ["*", "^"], ["%", "#"]],                        // reliefs : replats et crêtes plates (les pentes sont en traits : RIDGE_GLYPHS)
-  RAMP_HAZE: [[" "], ["."], [".", ","], ["'", ","]],   // brume au pied des reliefs : semis très léger (le voile lui-même est en lumière, sans glyphes)
-  RAMP: [[" "], ["."], ["'"], [":"], ["+"], ["*"], ["%"], ["#"], ["@"]], // lumières du ciel (lune, étoiles) : symboles seuls, sans lettres
+  RAMP_HAZE: [[" "], ["·"], ["·"], ["∙"]],             // brume au pied des reliefs : points très fins (le voile lui-même est en lumière, sans glyphes)
+  RAMP: [[" "], ["·"], ["∙"], ["•"], ["●"], ["⬤"]],    // lumières du ciel (lune, étoiles) : ronds fins
   RAMP_CLOUD: [[" "], [".", "`", ","], ["-", "'", "~"], ["~", "="]], // nuages fins : semis léger, glyphes à hauteurs variées (pas de rangées)
 
   // Traits orientés : direction tirée de la géométrie, dans CET ORDRE :
   //   [horizontal, diagonale descendante, vertical, diagonale montante]  ("\\" = UN seul caractère \)
-  WOOD_GLYPHS: ["-", "\\", "|", "/"],  // rameaux fins et bords du tronc, le long de la branche
-  GRASS_GLYPHS: ["-", "\\", "|", "/"], // brins couchés par le vent
-  RIDGE_GLYPHS: ["-", "\\", "|", "/"], // crêtes et hachures des reliefs, le long de la pente
+  WOOD_GLYPHS: ["─", "╲", "│", "╱"],  // rameaux fins et bords du tronc, le long de la branche (traits dessinés)
+  GRASS_GLYPHS: ["─", "╲", "│", "╱"], // brins couchés par le vent (traits dessinés)
+  RIDGE_GLYPHS: ["-", "\\", "|", "/"], // crêtes et hachures des reliefs, le long de la pente (matière : caractères)
   // Contour de la couronne (case à moitié couverte de fleurs, au bord), selon le côté :
   //   [haut, haut-droite, droite, bas-droite, bas, bas-gauche, gauche, haut-gauche]
-  CROWN_CONTOUR: [".", ".", ")", "'", "'", "'", "(", "."],
+  CROWN_CONTOUR: ["∙", "∙", "•", "∙", "∙", "∙", "•", "∙"],
 
   // Glyphes d'un pétale isolé selon son orientation à l'écran, dans CET ORDRE :
   //   [horizontal, diagonale descendante, vertical, diagonale montante, de biais, de face]
   // Écrit en tableau exprès : "\\" vaut UN seul caractère \ (barre oblique inverse).
   // Dans une chaîne unique, "\~" perdrait sa barre sans la moindre erreur.
-  PETAL_GLYPHS: ["-", "\\", "|", "/", "~", "*"],
+  PETAL_GLYPHS: ["─", "╲", "│", "╱", "∙", "•"],
   // Glyphes plats d'un pétale posé au sol (4, du plus léger au plus marqué) ;
   // servent aussi au tapis de pétales sous la couronne.
-  PETAL_GROUND_GLYPHS: [".", ",", "~", "-"],
+  PETAL_GROUND_GLYPHS: ["·", "∙", "‐", "–"],
 
   // --- Couleurs (hexadécimal #rrggbb) ---------------------------------
   // Les tons sont continus : chaque famille va de son ombre à sa lumière selon l'intensité.

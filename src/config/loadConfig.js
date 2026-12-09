@@ -17,6 +17,10 @@ function validArray(def, usr) {
   if (typeof def[0] === 'string') {
     return usr.length === def.length && usr.every(isGlyph);
   }
+  // tailles (ronds, tirets) : autant de nombres que par défaut, entre 0 et 2
+  if (typeof def[0] === 'number') {
+    return usr.length === def.length && usr.every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 2);
+  }
   return false;
 }
 

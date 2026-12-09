@@ -1,0 +1,15 @@
+{
+ "name": "DA",
+ "sets": {
+  "CELL_WIDTH": 9
+ },
+ "grid": {
+  "cols": 177,
+  "rows": 100
+ },
+ "shots": [
+  "DA-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

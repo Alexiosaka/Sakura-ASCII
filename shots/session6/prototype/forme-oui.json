@@ -1,0 +1,16 @@
+{
+ "name": "forme-oui",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "SHAPES.byShape": true
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "forme-oui-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

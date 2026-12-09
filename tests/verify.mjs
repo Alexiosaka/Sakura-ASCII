@@ -8,6 +8,7 @@
 //        fourmillement (trois chiffres : trajectoire 3×3, trajectoire stricte, case d'écran), traînée ;
 //        --runs n passages par moment (pire et moyenne) (alias : stability-afk)
 //   node tests/verify.mjs palette          le rose reste le plus lumineux (jour, nuit)
+//   node tests/verify.mjs pulse [jour,…] [--runs n]   pulsation des ronds des fleurs (variation du diamètre affiché)
 //   node tests/verify.mjs portrait         cadrage en 1280×720 et 1920×1080 (site pour PC uniquement)
 //   options : --http (sert via http://127.0.0.1:4173 au lieu de file://), --headed
 import { chromium } from 'playwright-core';
@@ -486,6 +487,11 @@ try {
           const d = g2.getImageData(0, 0, 24, 40).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i];
           return s / (255 * 24 * 40);
         });
+        // formes dessinées (session 6) : absentes de la police de référence ; leur encre réelle (atlas) est ramenée
+        // à l'échelle de cette police par un caractère commun (#), les autres glyphes gardent leur mesure d'avant
+        const atl = __sakura.atlasInk ? __sakura.atlasInk() : { chars: [], ink: [], shape: [] }; // versions d'avant : aucune forme
+        const refI = atl.chars.indexOf('#'), refF = chars.indexOf('#');
+        if (refI >= 0 && refF >= 0) chars.forEach((ch, i) => { if (atl.shape.includes(ch)) inkOf[i] = atl.ink[i] * inkOf[refF] / Math.max(atl.ink[refI], 1e-6); });
         const maxInk = Math.max(...inkOf);
         const ink = (gi) => (gi ? inkOf[gi - 1] / maxInk : 0);
 
@@ -789,6 +795,67 @@ try {
     }
     const tag = stab ? '-' + Object.entries(stab).map(([k, v]) => `${k}${v}`).join('-') : '';
     fs.writeFileSync(path.join(OUT, `slide${tag}.json`), JSON.stringify({ stab, results }, null, 1));
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'pulse') {
+    // Pulsation des ronds des fleurs (session 6) : variation du diamètre affiché d'une image à l'autre, pour les ronds
+    // de l'atlas (taille du palier) comme pour les ronds au rayon continu, sur la même règle : moyenne de |Δ diamètre|
+    // (px) entre deux images, et part des variations d'au moins 0,5 px (un saut visible). À caméra fixe (brise), puis
+    // en rotation AFK à pas fixe, le long de la source suivie par le rendu (case d'où vient sa mémoire).
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 78); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false; });
+    await page.waitForTimeout(2500);
+    const runs = args.includes('--runs') ? Math.max(1, +args[args.indexOf('--runs') + 1]) : 1;
+    const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
+    for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant'], [0.78, 'nuit']]) {
+      if (only && !only.includes(name)) continue;
+      for (const rotate of [false, true]) {
+        const res = [];
+        for (let run = 0; run < runs; run++) {
+          res.push(await page.evaluate(async ([day, rotate]) => {
+            __sakura.cycles.day = day;
+            if (rotate) { __sakura.afk = true; __sakura.afkFixedDt = 1 / 60; __sakura.setManualAfk(true); }
+            await new Promise((r) => setTimeout(r, rotate ? 4500 : 1500));
+            const info = __sakura.shapeInfo();
+            const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+            const chars = __sakura.readCells().chars;
+            const sizeOf = chars.map((c) => (info.dotChars[c] !== undefined ? info.pitch * info.dot[info.dotChars[c]] : -1));
+            const diam = () => {
+              const R = __sakura.readCells(), I = __sakura.readIntensityCells();
+              const d = new Float32Array(R.glyph.length).fill(-1);
+              for (let k = 0; k < d.length; k++) {
+                if (!R.glyph[k] || R.cat[k] !== 0 || R.oriented[k]) continue;
+                if (info.sdf) d[k] = info.pitch * (info.dot[0] + (info.dot[info.dot.length - 1] - info.dot[0]) * sm(0.2, 0.9, I[k]));
+                else d[k] = sizeOf[R.glyph[k] - 1];
+              }
+              return d;
+            };
+            let prev = null, n = 0, sum = 0, big = 0, huge = 0, appear = 0;
+            for (let f = 0; f < 90; f++) {
+              await __sakura.nextFrame();
+              const d = diam();
+              const src = rotate ? __sakura.readCoverCells().source : null;
+              if (prev) {
+                for (let k = 0; k < d.length; k++) {
+                  const s = rotate ? src[k] : k;
+                  if (s < 0) continue;
+                  if (d[k] >= 0 && prev[s] >= 0) { const dd = Math.abs(d[k] - prev[s]); sum += dd; n++; if (dd >= 0.5) big++; if (dd >= 1) huge++; }
+                  else if ((d[k] >= 0) !== (prev[s] >= 0)) appear++;
+                }
+              }
+              prev = d;
+            }
+            if (rotate) { __sakura.setManualAfk(false); __sakura.afk = false; __sakura.afkFixedDt = 0; }
+            return { pairs: n, mean: sum / Math.max(n, 1), big: big / Math.max(n, 1), huge: huge / Math.max(n, 1), appear: appear / Math.max(n, 1) };
+          }, [day, rotate]));
+        }
+        const worst = (k) => Math.max(...res.map((r) => r[k])), mean = (k) => res.reduce((s, r) => s + r[k], 0) / res.length;
+        console.log(`     ${name}, ${rotate ? 'rotation AFK' : 'caméra fixe '} : |Δ diamètre| ${worst('mean').toFixed(3)} / ${mean('mean').toFixed(3)} px, `
+          + `sauts ≥ 0,5 px ${(100 * worst('big')).toFixed(2)} / ${(100 * mean('big')).toFixed(2)} %, ≥ 1 px ${(100 * worst('huge')).toFixed(2)} / ${(100 * mean('huge')).toFixed(2)} %, rond qui naît ou s'éteint ${(100 * worst('appear')).toFixed(2)} / ${(100 * mean('appear')).toFixed(2)} % `
+          + `(pire / moyenne, ${runs} passage(s), ${res[0].pairs} paires)`);
+      }
+    }
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'palette') {

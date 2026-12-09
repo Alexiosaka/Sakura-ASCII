@@ -20,6 +20,71 @@ points à rayon variable (rayon ∝ √couverture, voisines 3 × 3, anticrénela
   jour 0,75, sans lien avec une première activation (2 passages sur 3).
 - Accès de test : `__sakura.debug.raysRuns`.
 
+### Prototype (vue de départ) : fait, en attente de l'accord de l'utilisateur avant de généraliser
+**Technique** (tout est réglable dans `SHAPES`, `PAINT`, `CELL_WIDTH` du bloc de réglages, commentés) :
+- **Atlas de formes** (`glyphAtlas.js`, `SHAPE_CHARS`) : caractères réservés dessinés en vectoriel à la taille de
+  la case : ronds `· ∙ • ● ⬤` (`SHAPES.dot`), rond chaud `✧` (dessiné en jaune : la passe finale lit B = 0 et le
+  tire vers `sunCore`), tirets `‐ – —` (`SHAPES.dash`), traits `─ ╲ │ ╱` (60° / 120° pour les diagonales, comme
+  les caractères), petit trait `╵`. `SHAPES.dotRows` 2 = ronds et tirets empilés. Ils passent par le même chemin
+  que les caractères (encre mesurée, rampes, hystérésis, sondes, mesures) : coût nul par image.
+- **Ronds au rayon continu** (`SHAPES.sdfDots`, fleurs seulement) : distance signée dans la passe finale, diamètre
+  = `mix(dot[0], dot[4], smoothstep(0,2 ; 0,9 ; I))` × pas (intensité des fleurs : 5e-95e centile 0,30-0,85 à toute
+  heure, `√I` ne variait presque pas) ; au bord de la couronne le rond glisse vers le barycentre des fleurs de la
+  case (`tMoment`), sans sortir de sa case (pas besoin des voisines). Zone morte de l'intensité affichée
+  (`dotBand` 0,05, passe d'état) pour ne pas suivre chaque petite variation. Le palier reste la décision
+  présent / vide (avec son hystérésis) ; le reflet chaud = la variante `✧` du palier le plus fort.
+- **Éclat des ronds des fleurs** : × `mix(0,6 ; 1,1 ; smoothstep(0,2 ; 0,9 ; I))` (atlas et rayon continu).
+- **Traits longs** (`SHAPES.longStroke` > 1) : rameaux (famille 1) et brins (2) en mode trait, segment anticrénelé
+  de `longStroke` hauteurs de case, tiré des 3 × 3 cases voisines dans la passe finale ; angle de la classe ± 8°
+  selon le motif ancré (`tCellExtra.z`). La sonde garde la classe : mesures inchangées.
+- **Caractères choisis par la forme** (`SHAPES.byShape`, passe d'état) : écorce (1) et reliefs (4), cases de bord en
+  mode rampe (écart de couverture > 0,5 entre sous-échantillons de la case et de son anneau). Vecteur = couverture
+  de la famille dans les 4 quarts, contraste global et directionnel (exposant 1,6 ; `M = max(intérieur, anneau)`),
+  ramené à l'encre du glyphe de la rampe, plus proche des ≤ 16 candidats (`shapeCandidates` dans `main.js`),
+  maintien du précédent (`shapeKeep` 0,25). Vecteurs des glyphes mesurés sur l'atlas (4 zones rondes) ; une seule
+  texture `tShapeTab` (la passe d'état était à 15 textures sur 16). Mode d'état 3 (`wasContour` exclut 3).
+- **Fond doux** (`PAINT_FRAG`, `paintRT` à la résolution des sous-échantillons, 8 bits, linéaire) : famille dominante
+  du sous-échantillon → `cellColor` × `PAINT.strength` × `paintAmount[famille]` (`main.js` : fleurs 0,45, bois 0,9,
+  herbe 0,9, tapis 0,6, plaine 0,8 ; roche, brume, ciel, nuages 0) ; couvre le ciel selon la couverture (pétales en
+  vol exclus). Lu en 4 prises bilinéaires (`PAINT.softness`). La nuit : × `PAINT.night`.
+- **Cases presque carrées** : `CELL_WIDTH` (px ; 9 → 177 × 100 en 1600 × 900, 213 × 120 en 1080p), caractères centrés.
+- Fins de ligne : chaque fichier garde la sienne (CRLF : `AsciiRenderer.js`, `shaders.js`, `config.js`,
+  `defaults.js`, `main.js`, `verify.mjs` ; LF : les autres).
+
+**Outils** : `tools/koi-zoom.mjs` (vue de départ, une variante : `--set 'SHAPES.sdfDots=true,CELL_WIDTH=9'`),
+`tools/session6-sheets.py` (`zoom` : 5 régions 210 × 150 → ×2 au plus proche voisin, pas de case du koi ; `sheet`),
+`tools/afk-video.mjs` (5 s de rotation AFK, `recordVideo`, coupe calée sur la fin de la vidéo brute, VP9 crf 12 ;
+l'enregistreur headless capture à 25 i/s), `tools/make-variant.mjs` + `variant-html.mjs` (copie du HTML avec réglages
+surchargés, pour `verify.mjs --html`), `tools/probe-eval.mjs`. `verify.mjs pulse` : pulsation des ronds des fleurs
+(|Δ diamètre| par image, sauts ≥ 0,5 et ≥ 1 px, à caméra fixe et en rotation le long de la source suivie).
+`verify.mjs slide` : encre des formes dessinées prise dans l'atlas (ramenée à l'échelle de la police par `#`).
+
+**Variantes comparées (de jour, vue de départ, 1 passage : indicatif)** — `shots/session6/prototype/`
+(captures, zooms ×2, planches `planche-*.png`, vidéos `videos/afk-*.webm`, mesures `mesures-*.txt`) :
+
+| | A atlas 5×9 | B 2 ronds/case | C rayon continu 5×9 | D rayon continu 9×9 | DA atlas 9×9 | DL = D + traits longs | avant (s. 5) |
+|---|---|---|---|---|---|---|---|
+| fourmillement 3×3 (≤ 6) | 5,84 | 10,3* | **5,66** | 7,23 | 9,4* | 7,24 | 6,53 |
+| stricte centrée | 9,98 | 15,0* | **8,97** | 13,9 | 16,0* | 15,2 | 14,66 |
+| fleurs / herbe / roche / plaine | 2,3 / 6,4 / 6,4 / 8,5 | — | 2,6 / 5,9 / 6,6 / 9,1 | 1,0 / 4,0 / 12,9 / 25,6 | — | 0,7 / 4,0 / 13,0 / 24,5 | 4,4 / 8,6 / 4,5 / 9,1 |
+| glissement proche (≥ 0,3) | 0,56 | ok | 0,57 | **0,22 échec** | **0,25 échec** | **0,22 échec** | — |
+| ronds : sauts ≥ 1 px en rotation | 0,11 % | — | 0,21 % | 1,01 % | 0,59 % | — | — |
+| perf 1080p pluie, p95 jour / couchant | 16,9 / 16,9 | 16,8 / 16,8 | 16,8 / 16,8 puis **33,3** | 16,8 / 16,8 | 16,8 / 16,8 | 16,8 / 16,8 | 16,8 |
+(* mesuré avec le choix par la forme actif.) 0 case qui clignote à caméra fixe partout ; palette verte partout.
+- **Choix par la forme** : bords plus nets (tronc en `|`, crête arrondie), mais la roche fourmille en rotation
+  (19-20 contre 6,3 sans ; 15,7 avec une hystérésis de bord et un maintien × 4). **Désactivé par défaut**
+  (`SHAPES.byShape`), gardé en option.
+- **Rayon continu contre paliers de l'atlas** : en rotation, le continu bouge plus souvent par petits pas (|Δ| moyen
+  0,018 contre 0,005 px), l'atlas saute plus rarement d'un palier entier. La zone morte (0,05) réduit la variation
+  moyenne de moitié mais regroupe les pas. Hypothèse « le continu pulse moins » : non vérifiée par la mesure.
+- **Traits longs** : 30 i/s au couchant en 1080p avec les cases fines, même avec la passe de résumé (`STROKE_FRAG`,
+  un octet par case, boucle sautée hors des traits) ; tenus en cases 9 × 9 (passes par case allégées).
+- **Cases carrées (D)** : le plus proche du koi, mais le glissement de la bande proche échoue (0,22) et roche et
+  plaine fourmillent davantage (cases plus larges).
+- **Choix de l'utilisateur** : variante **C** (rayon continu 5 × 9, fond doux, traits courts), D, L et le choix par la
+  forme gardés en options. Perf de C au couchant sous pluie : un passage à 33 ms (le budget est à la limite) : à
+  remesurer sur 3 passages.
+
 ## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-e988-contexte-projet-linear-dawn.md`.

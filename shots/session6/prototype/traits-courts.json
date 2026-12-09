@@ -1,0 +1,16 @@
+{
+ "name": "traits-courts",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "SHAPES.longStroke": 1
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "traits-courts-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadConfig } from './config/loadConfig.js';
 import { AsciiRenderer, hexToVec3 } from './ascii/AsciiRenderer.js';
+import { SHAPE_CHARS } from './ascii/glyphAtlas.js';
 import { createSharedUniforms } from './scene/wind.js';
 import { createGround } from './scene/ground.js';
 import { TreeController } from './scene/tree/TreeController.js';
@@ -39,6 +40,15 @@ const ascii = new AsciiRenderer(renderer, {
   fontFamily: cfg.FONT_FAMILY,
   fontWeight: cfg.FONT_WEIGHT === 'normal' ? 'normal' : 'bold',
   lineHeight: cfg.LINE_HEIGHT,
+  cellWidth: cfg.CELL_WIDTH,
+  shapes: cfg.SHAPES,
+  // fond doux : luminosité de la couleur de chaque famille laissée sous les formes (0 = aucun fond : lumières du
+  // ciel, reliefs qui ont leur propre fond, brume, nuages) ; la force globale suit le jour et la nuit (applyCycles).
+  // Les fleurs, très claires, restent sous leurs ronds : le rose de leur fond est bas.
+  paintAmount: [0.45, 0.9, 0.9, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 0],
+  paintStrength: cfg.PAINT.strength,
+  paintSoftness: cfg.PAINT.softness,
+  warmColor: C.sunCore,
   // catégories : 0 fleurs/pétales, 1 bois, 2 herbe proche, 3 lumières (lune, étoiles),
   //              4 roche (collines, montagnes), 5 tapis de pétales au sol, 6 plaine lointaine, 7 brume
   //              8 nuages (9–11 en réserve)
@@ -52,6 +62,10 @@ const ascii = new AsciiRenderer(renderer, {
   // seuil du trait par famille : un brin d'herbe (fin) devient un trait dès qu'il occupe une petite part de sa case
   lineMinK: [1, 1, 0.45, 1, 1, 1, 1, 1],
   contourGlyphs: cfg.CROWN_CONTOUR,
+  // bords de l'écorce (1) et des reliefs (4) : caractère choisi d'après la forme du bord parmi ces candidats
+  // (leur rampe, leurs traits, et quelques glyphes de bord : haut, bas, gauche, droite)
+  shapeCandidates: [null, [...new Set([...cfg.RAMP_WOOD.flat(), ...cfg.WOOD_GLYPHS, '.', "'", '`', ',', '_', '(', ')'])].filter((c) => c !== ' ').slice(0, 16),
+    null, null, [...new Set([...cfg.RAMP_ROCK.flat(), ...cfg.RIDGE_GLYPHS, '.', ',', '_'])].filter((c) => c !== ' ').slice(0, 16)],
   orientedGlyphs: cfg.PETAL_GLYPHS,
   groundGlyphs: cfg.PETAL_GROUND_GLYPHS,
   supersample: cfg.SUPERSAMPLE,
@@ -292,6 +306,8 @@ function applyCycles() {
   ascii.setRays(s.sunDir, s.rays);
   ascii.setSunLight(s.glare, s.backlight, s.petalSpark, s.petalGlow);
   ascii.setGlow(cfg.GLOW * (1 + 0.5 * s.night));
+  // fond doux : plus faible la nuit (elle reste sombre)
+  ascii.setPaint(cfg.PAINT.strength * (1 + (cfg.PAINT.night - 1) * s.night));
   landscape.setSkyLight(s.skyLight);
   landscape.setDaylight(s.daylight);
   // brume : suit la lumière du ciel (plus sombre la nuit) et la teinte de l'éclairage
@@ -530,6 +546,15 @@ window.__sakura = {
   /** tests : intensité par case (après débruitage) et position d'encre des paliers de chaque famille */
   readIntensityCells: () => ascii.readIntensityCells(),
   rampLevels: () => ascii.rampLevels(),
+  /** tests : encre réelle de chaque glyphe de l'atlas, et caractères dessinés (formes) */
+  atlasInk: () => ({ chars: ascii.atlas.chars.slice(), ink: ascii.atlas.ink.slice(), shape: Object.keys(SHAPE_CHARS) }),
+  /** tests : géométrie des ronds (pas de la trame en px, diamètres en part du pas, caractère → taille, rayon continu ?) */
+  shapeInfo() {
+    const c = ascii.cellCss;
+    const dotChars = {};
+    for (const [ch, s] of Object.entries(SHAPE_CHARS)) if (s.kind === 'dot') dotChars[ch] = s.size;
+    return { sdf: !!cfg.SHAPES.sdfDots, dot: cfg.SHAPES.dot.slice(), dotRows: cfg.SHAPES.dotRows, pitch: Math.min(c.w, c.h / cfg.SHAPES.dotRows), dotChars };
+  },
   /** tests : couverture brute des fleurs et de la famille affichée par case */
   readCoverCells: () => ascii.readCoverCells(),
   /** azimut de caméra (degrés) qui regarde vers le soleil, au moment courant du cycle */

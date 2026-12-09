@@ -1,0 +1,16 @@
+{
+ "name": "traits-longs",
+ "sets": {
+  "SHAPES.sdfDots": true,
+  "SHAPES.longStroke": 1.8
+ },
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "traits-longs-jour.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}
