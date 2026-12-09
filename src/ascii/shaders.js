@@ -346,7 +346,7 @@ void main() {
   if (famW < 0.02) lvl = 0;
   // rien ne dessine plus sombre que ce qui est derrière : une famille de devant trop faible pour dessiner sa forme
   // (palier vide) ou (option, uBehindCov > 0, 0 par défaut : elle faisait osciller les bords au vent) qui ne couvre qu'une part de la case laisse la case à celle
-  // des familles présentes derrière elle (≥ 5 % de la case) qui dessine le plus de lumière (encre réelle × couleur),
+  // des familles présentes derrière elle (≥ 15 % de la case : un fin rameau dans un trou de la couronne oscillait) qui dessine le plus de lumière (encre réelle × couleur),
   // si elle en dessine plus que la famille de devant (marge de 10 % : pas de bascule au seuil) ; la montagne garde
   // ses traits au bord des fleurs
   // hystérésis : la famille affichée à l'image précédente (même contenu) garde un avantage de 50 % (le vent fait osciller deux familles qui dessinent autant), et une case déjà
@@ -354,11 +354,11 @@ void main() {
   bool wasFront = hasPrev && pc == cat;
   if (uBehind > 0.5 && (lvl == 0 || famW < uBehindCov + (hasPrev && pc != cat && uBehindCov > 0.0 ? 0.15 : 0.0))) {
     float bestL = lvl == 0 ? 0.0 : drawnLum(cat, lvl, I) * (wasFront ? 1.5 : 1.1);
-    int fb = -1, lbB = 0; float IbB = 0.0, fbW = 0.0; bool keepBB = false;
+    int fb = -1, lbB = 0; float IbB = 0.0, fbW = 0.0; bool keepBB = false; // familles de derrière : ≥ 15 % de la case
     for (int k = 0; k < ${CATS}; k++) {
       if (k == cat) continue;
       float wk = k < 4 ? c[k] : (k < 8 ? c2[k - 4] : c3[k - 8]);
-      if (wk < 0.05) continue;
+      if (wk < 0.15) continue;
       bool keepB = hasPrev && pc == k;
       float Ib = clamp(pow(max(d.r * uExposure * uExpo[k], 0.0), uGamma), 0.0, 1.0);
       Ib = mix(Ib, uHazeI, aer * 0.4);
@@ -514,7 +514,7 @@ void main() {
   // ronds au rayon continu (fleurs, lune) : zone morte sur l'intensité affichée (rayon et éclat), le long du contenu
   // suivi ; une petite variation ne fait plus pulser le rond, un vrai changement passe en entier
   if (uDotBand > 0.0 && (cat == 0 || cat == 3) && (glyph < 0.0 || glyph >= 99.0 ? glyph < 0.0 : true) && prevSame && lvl > 0
-      && abs(outI - prev.z) < uDotBand) outI = prev.z;
+      && abs(outI - prev.z) < uDotBand * (cat == 3 ? 1.6 : 1.0)) outI = prev.z; // lune : bord qui glisse, zone morte plus large
   oState = vec4(float(lvl), float(cat), outI, glyph);
   oAux = vec4(d.y, d.a, d.a > 1e-4 ? d.z / d.a : 0.0, aer);
   // couverture solide (masque du ciel) : sans les lumières du ciel (3), les nuages (8) ni les pétales en vol
@@ -596,6 +596,9 @@ void main() {
   float petal = clamp(texelFetch(tOriented, q, 0).x / d.a, 0.0, 1.0);
   float aer = clamp(texelFetch(tExtra, q, 0).w / d.a * uAerial, 0.0, 1.0);
   float I = clamp(d.r * uExposure * uExpo[cat], 0.0, 1.0);
+  // sol (herbe, tapis, plaine) : le motif ancré de ses glyphes ne passe qu'adouci dans le fond (une eau calme, pas
+  // des stries rayonnantes autour de l'arbre)
+  if (cat == 2 || cat == 5 || cat == 6) I = mix(0.45, I, 0.35);
   hazeNow = uHaze;
   vec3 col = cellColor(cat, d.g, I, aer);
   // la part de la famille règle la luminosité du fond ; il couvre le ciel dès qu'elle n'est pas nulle

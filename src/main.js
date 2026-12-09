@@ -88,7 +88,9 @@ const ascii = new AsciiRenderer(renderer, {
   lightAmount: [0.35, 0.3, 0, 0, 0, 0.3, 0, 0, 0.3],
   catExposure: [1, 1.3 * DB, 1.1 * DB, 1, 1, 1, 1, 1, 1],
   glowWeight: [1, 0.22, 0.12, 1, 0, 0.45, 0, 0, 0.3],
-  hystK: [1, 1, 1, 1, 1, 2, 1, 1, 1.5], // tapis de pétales : deux paliers proches, marge doublée
+  // tapis de pétales : deux paliers proches, marge doublée ; herbe × 1,4 (session 6 : brins et semis tiennent leur
+  // palier ; essayé sur la plaine et la brume : la plaine collait à l'écran, glissement 0,22 au couchant)
+  hystK: [1, 1, 1.4, 1, 1, 2, 1, 1, 1.5],
   orientedCategory: 0,
   occluders: [1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], // un pétale passe devant l'herbe, le tapis, le paysage et les nuages, pas devant le bois ni les fleurs
   gamma: 1,
