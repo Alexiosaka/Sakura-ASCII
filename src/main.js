@@ -307,7 +307,8 @@ function applyCycles() {
   ascii.setSunLight(s.glare, s.backlight, s.petalSpark, s.petalGlow);
   ascii.setGlow(cfg.GLOW * (1 + 0.5 * s.night));
   // fond doux : plus faible la nuit (elle reste sombre)
-  ascii.setPaint(cfg.PAINT.strength * (1 + (cfg.PAINT.night - 1) * s.night));
+  // (au couchant, la lumière des traits des montagnes compte dans le plancher de luminosité de tout le fond doux)
+  ascii.setPaint(cfg.PAINT.strength * (1 + (cfg.PAINT.night - 1) * s.night), Math.min(1, s.dusk * 1.5));
   landscape.setSkyLight(s.skyLight);
   landscape.setDaylight(s.daylight);
   // brume : suit la lumière du ciel (plus sombre la nuit) et la teinte de l'éclairage
@@ -593,7 +594,12 @@ window.__sakura = {
     ciel: (on) => { ascii.skipSky = !on; },
     /** diagnostic de la stabilisation : { denoise, hyst, hystK, famKeep, flowerKeep, varKeep, lineHystK, contourHyst } ; null = départ */
     stab: (v) => ascii.setStab(v),
-    arbre: (on) => { tree.group ? (tree.group.visible = on) : null; },
+    arbre: (on) => { for (const m of [tree.wood, tree.blossoms]) if (m) m.visible = on; },
+    /** pétales (en vol et posés) visibles ou non (mesure des contours) */
+    petales: (on) => { petals.mesh.visible = on; },
+    /** géométrie de la grille en px de l'écran (mesure des contours) : colonnes, lignes, taille de case, décalage */
+    grille: () => ({ cols: ascii.cols, rows: ascii.rows, cw: ascii.atlas.cellW, ch: ascii.atlas.cellH,
+      ox: ascii.composite.uniforms.uOffsetPx.value[0], oy: ascii.composite.uniforms.uOffsetPx.value[1], w: canvas.width, h: canvas.height }),
     /** nombre d'images où la passe des rayons a tourné (0 = jamais : son programme n'a pas encore servi) */
     get raysRuns() { return ascii.raysRuns || 0; },
   },

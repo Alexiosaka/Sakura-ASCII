@@ -204,6 +204,11 @@ uniform sampler2D tShapeTab;
 uniform float uShapeContrast;         // exposant du renforcement de contraste (global et directionnel)
 uniform float uShapeKeep;             // le glyphe précédent est gardé tant que le nouveau n'est pas meilleur de cette part
 uniform float uDotBand;               // ronds au rayon continu : l'intensité affichée des fleurs ne bouge que d'au moins ceci
+uniform float uBehind;                // 1 : une famille de devant trop faible pour dessiner sa forme laisse la case à celle de derrière
+uniform float uBehindCov;             // bord : la famille de derrière peut prendre une case couverte en dessous de cette part
+uniform float uFamLum[${CATS}];       // luminosité de la couleur de chaque famille (milieu de ses deux teintes)
+uniform vec3 uTint;                   // teinte de l'éclairage (comme la palette) et part prise par chaque famille
+uniform float uTintAmt[${CATS}];
 layout(location = 0) out highp vec4 oState;
 layout(location = 1) out highp vec4 oAux;
 layout(location = 2) out highp vec4 oState2;
@@ -221,6 +226,35 @@ vec4 reproject(ivec2 cell, float d) {
   return vec4((pc.xy / pc.w * 0.5 + 0.5) * vec2(uGrid) - 0.5, -pv.z, 1.0);
 }
 float inkAt(int cat, int l) { return texelFetch(tRamp, ivec2(0, cat * ${MAX_LEVELS} + l), 0).b; }
+// ce qu'une famille dessine vraiment dans la case : encre réelle du glyphe (part de la case) × luminosité de sa couleur
+// (teinte de l'heure comprise) × intensité ; sert à comparer deux familles entre elles
+float drawnLum(int cat, int l, float I) {
+  float ink = texelFetch(tRamp, ivec2(0, cat * ${MAX_LEVELS} + l), 0).a;
+  float tl = dot(uTint, vec3(0.2126, 0.7152, 0.0722));
+  return ink * uFamLum[cat] * mix(1.0, tl, uTintAmt[cat]) * (0.5 + 0.5 * I);
+}
+// palier : le glyphe dont l'encre (rangée, normalisée) est la plus proche de l'intensité ; on ne quitte un palier
+// (keep : même contenu à l'image précédente) que si l'on sort nettement de sa plage (hystérésis en unités d'encre)
+int levelOf(int cat, float I, bool keep, float prevLvl) {
+  int L = int(uLevels[cat] + 0.5);
+  int lvl = 0;
+  for (int l = 1; l < ${MAX_LEVELS}; l++) {
+    if (l >= L) break;
+    if (I >= 0.5 * (inkAt(cat, l - 1) + inkAt(cat, l))) lvl = l;
+  }
+  if (keep) {
+    int p = int(prevLvl + 0.5);
+    if (p < L) {
+      float ip = inkAt(cat, p);
+      float lo = p > 0 ? 0.5 * (inkAt(cat, p - 1) + ip) : -1.0;
+      float hi = p < L - 1 ? 0.5 * (ip + inkAt(cat, p + 1)) : 2.0;
+      float gap = (p > 0 ? ip - inkAt(cat, p - 1) : 0.0) + (p < L - 1 ? inkAt(cat, p + 1) - ip : 0.0);
+      float margin = max(uHyst * gap, uHystAbs) * uHystK[cat];
+      if (I > lo - margin && I < hi + margin) lvl = p;
+    }
+  }
+  return lvl;
+}
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
   vec4 d = texelFetch(tData, cell, 0);
@@ -290,8 +324,9 @@ void main() {
     hasPrev = famOk && depthOk;
     if (hasPrev) { cat = pc; dShow = dHere; }
   }
-  // la case précédente était dessinée par la même famille (rampe, trait ou contour : pas un pétale)
-  bool prevSame = hasPrev && pc == cat && (prev.w < 0.0 || prev.w >= 99.0);
+  // la case précédente était dessinée par la même famille (rampe, trait ou contour ; un pétale posé dessus ne
+  // change rien : la case garde sa famille de fond sous le pétale)
+  bool prevSame = hasPrev && pc == cat;
 
   // perspective aérienne : le lointain se resserre vers une intensité de brume (moins de contraste)
   float aer = clamp(e.w * uAerial, 0.0, 1.0);
@@ -304,28 +339,36 @@ void main() {
     I = mix(prev.z + dI * uDenoise, I, smoothstep(0.06, 0.16, abs(dI)));
   }
 
-  // palier : le glyphe dont l'encre (rangée, normalisée) est la plus proche de l'intensité ;
-  // on ne quitte un palier que si l'on sort nettement de sa plage (hystérésis en unités d'encre)
-  int L = int(uLevels[cat] + 0.5);
-  int lvl = 0;
-  for (int l = 1; l < ${MAX_LEVELS}; l++) {
-    if (l >= L) break;
-    if (I >= 0.5 * (inkAt(cat, l - 1) + inkAt(cat, l))) lvl = l;
-  }
-  if (prevSame) {
-    int p = int(prev.x + 0.5);
-    if (p < L) {
-      float ip = inkAt(cat, p);
-      float lo = p > 0 ? 0.5 * (inkAt(cat, p - 1) + ip) : -1.0;
-      float hi = p < L - 1 ? 0.5 * (ip + inkAt(cat, p + 1)) : 2.0;
-      float gap = (p > 0 ? ip - inkAt(cat, p - 1) : 0.0) + (p < L - 1 ? inkAt(cat, p + 1) - ip : 0.0);
-      float margin = max(uHyst * gap, uHystAbs) * uHystK[cat];
-      if (I > lo - margin && I < hi + margin) lvl = p;
-    }
-  }
+  // palier (hystérésis en unités d'encre)
+  int lvl = levelOf(cat, I, prevSame, prev.x);
   // jamais de glyphe sans contenu : la mémoire ne garde pas un palier quand la famille a quitté la case
   float famW = cat < 4 ? c[cat] : (cat < 8 ? c2[cat - 4] : c3[cat - 8]);
   if (famW < 0.02) lvl = 0;
+  // rien ne dessine plus sombre que ce qui est derrière : une famille de devant trop faible pour dessiner sa forme
+  // (palier vide) ou (option, uBehindCov > 0, 0 par défaut : elle faisait osciller les bords au vent) qui ne couvre qu'une part de la case laisse la case à celle
+  // des familles présentes derrière elle (≥ 5 % de la case) qui dessine le plus de lumière (encre réelle × couleur),
+  // si elle en dessine plus que la famille de devant (marge de 10 % : pas de bascule au seuil) ; la montagne garde
+  // ses traits au bord des fleurs
+  // hystérésis : la famille affichée à l'image précédente (même contenu) garde un avantage de 50 % (le vent fait osciller deux familles qui dessinent autant), et une case déjà
+  // passée à la famille de derrière y reste jusqu'à une couverture de devant de uBehindCov + 0,15
+  bool wasFront = hasPrev && pc == cat;
+  if (uBehind > 0.5 && (lvl == 0 || famW < uBehindCov + (hasPrev && pc != cat && uBehindCov > 0.0 ? 0.15 : 0.0))) {
+    float bestL = lvl == 0 ? 0.0 : drawnLum(cat, lvl, I) * (wasFront ? 1.5 : 1.1);
+    int fb = -1, lbB = 0; float IbB = 0.0, fbW = 0.0; bool keepBB = false;
+    for (int k = 0; k < ${CATS}; k++) {
+      if (k == cat) continue;
+      float wk = k < 4 ? c[k] : (k < 8 ? c2[k - 4] : c3[k - 8]);
+      if (wk < 0.05) continue;
+      bool keepB = hasPrev && pc == k;
+      float Ib = clamp(pow(max(d.r * uExposure * uExpo[k], 0.0), uGamma), 0.0, 1.0);
+      Ib = mix(Ib, uHazeI, aer * 0.4);
+      if (keepB) { float dIb = Ib - prev.z; Ib = mix(prev.z + dIb * uDenoise, Ib, smoothstep(0.06, 0.16, abs(dIb))); }
+      int lb = levelOf(k, Ib, keepB, prev.x);
+      float dl = lb > 0 ? drawnLum(k, lb, Ib) * (keepB ? 1.5 : 1.0) : 0.0;
+      if (dl > bestL) { bestL = dl; fb = k; lbB = lb; IbB = Ib; fbW = wk; keepBB = keepB; }
+    }
+    if (fb >= 0) { cat = fb; lvl = lbB; I = IbB; famW = fbW; prevSame = keepBB; }
+  }
 
   // variante du palier : tirée du motif ancré dans la scène (elle glisse avec elle), avec hystérésis
   int row = cat * ${MAX_LEVELS} + lvl;
@@ -462,18 +505,16 @@ void main() {
         if (face > 0.74) glyph = 5.0;
         else if (face > 0.5) glyph = 4.0;
       }
-      outI = pOut;
-      cat = oc;
-      lvl = 0;
-      bin = -1.0;
-      mode = 0.0;
-      aer = 0.0;
+      // le pétale ne vole pas la case : la famille de fond (palier, trait, contour) reste en x, y, z et en sortie 2 ;
+      // le pétale est codé en w : glyphe (partie entière) + 0,9 × intensité (partie fractionnaire)
+      glyph += 0.9 * clamp(pOut, 0.0, 1.0);
     }
   }
 
-  // ronds au rayon continu (fleurs) : zone morte sur l'intensité affichée (rayon et éclat), le long du contenu suivi ;
-  // une petite variation ne fait plus pulser le rond, un vrai changement passe en entier
-  if (uDotBand > 0.0 && cat == 0 && glyph < 0.0 && prevSame && lvl > 0 && abs(outI - prev.z) < uDotBand) outI = prev.z;
+  // ronds au rayon continu (fleurs, lune) : zone morte sur l'intensité affichée (rayon et éclat), le long du contenu
+  // suivi ; une petite variation ne fait plus pulser le rond, un vrai changement passe en entier
+  if (uDotBand > 0.0 && (cat == 0 || cat == 3) && (glyph < 0.0 || glyph >= 99.0 ? glyph < 0.0 : true) && prevSame && lvl > 0
+      && abs(outI - prev.z) < uDotBand) outI = prev.z;
   oState = vec4(float(lvl), float(cat), outI, glyph);
   oAux = vec4(d.y, d.a, d.a > 1e-4 ? d.z / d.a : 0.0, aer);
   // couverture solide (masque du ciel) : sans les lumières du ciel (3), les nuages (8) ni les pétales en vol
@@ -518,7 +559,11 @@ vec3 petalColor(float tone, float I, bool lying) {
   col = mix(col, uCatL[0], 0.25 * smoothstep(0.6, 1.0, I) * uLightAmt[0]);
   return mix(col, col * uTint, uTintAmt[0]);
 }
-bool isPetal(float w) { return w >= 0.0 && w < 99.0; }`;
+bool isPetal(float w) { return w >= 0.0 && w < 99.0; }
+// pétale codé dans la sortie w de l'état : glyphe = partie entière, intensité = partie fractionnaire / 0,9
+float petalGlyphOf(float w) { return floor(w); }
+float petalI(float w) { return fract(w) / 0.9; }
+bool petalLying(float w) { return floor(w) > 5.5; }`;
 
 // Fond doux (session 6) : à la résolution des sous-échantillons de la scène, chaque objet laisse sa couleur de
 // famille (même calcul que les glyphes : ton, lumière, teinte, perspective aérienne), assombrie par la force du
@@ -571,7 +616,7 @@ layout(location = 0) out highp vec4 oStroke;
 bool longAt(ivec2 c) {
   vec4 s = texelFetch(tState, c, 0), s2 = texelFetch(tState2, c, 0);
   int f = int(s.y + 0.5);
-  return (f == 1 || f == 2) && s2.z > 0.5 && s2.z < 1.5 && s.w >= 99.0;
+  return (f == 1 || f == 2) && s2.z > 0.5 && s2.z < 1.5 && s.x > 0.5;
 }
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy);
@@ -611,8 +656,8 @@ void main() {
   vec4 aux = texelFetch(tAux, c, 0);
   int cat = int(st.y + 0.5);
   vec3 s = vec3(0.0);
-  if (isPetal(st.w)) s = petalColor(aux.x, st.z, st.w > 5.5) * 0.6 * uGlowW[0] * (1.0 + uPetalGlowBoost);
-  else if (st.x > 0.5 || st.w >= 99.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat];
+  if (st.x > 0.5 || st.w >= 99.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat];
+  if (isPetal(st.w)) s += petalColor(aux.x, petalI(st.w), petalLying(st.w)) * 0.6 * uGlowW[0] * (1.0 + uPetalGlowBoost);
   // éclat bref (éclosion au clic) : un halo rose qui s'ajoute puis s'éteint
   s += mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;
   float solid = st2.w;
@@ -729,12 +774,21 @@ void main() {
 const GLYPH_PICK_GLSL = /* glsl */ `
 uniform sampler2D tRamp;
 uniform float uOrientedGlyph[${ORIENTED_GLYPHS}];
+uniform float uFamGlyphP[${CATS * 4}]; // traits par famille (comme la passe d'état), pour le fond sous un pétale
+uniform float uContourP[${CONTOUR_GLYPHS}];
 float pickGlyph(vec4 st, vec4 st2) {
   float g = -1.0;
   if (st.w >= 99.0) {
     g = st.w - 100.0;
   } else if (st.w >= 0.0) {
-    g = uOrientedGlyph[int(st.w + 0.5)];
+    g = uOrientedGlyph[int(floor(st.w))];
+  } else if (st2.z > 0.5 && st2.z < 1.5 && st.x > 0.5) {
+    // fond sous un pétale (w remis à -1) : trait orienté reconstruit depuis sa classe d'angle
+    float b = st2.y;
+    int gi = b < 0.5 ? 0 : (b < 1.5 ? 3 : (b < 2.5 ? 2 : 1));
+    g = uFamGlyphP[int(st.y + 0.5) * 4 + gi];
+  } else if (st2.z > 1.5 && st2.z < 2.5 && st.x > 0.5) {
+    g = uContourP[int(st2.y + 0.5)];
   } else {
     int l = int(st.x + 0.5);
     if (l > 0) {
@@ -792,7 +846,10 @@ uniform vec2 uDotSize;        // diamètre du plus petit et du plus gros rond (p
 uniform float uLongStroke;    // longueur des traits des rameaux et des brins (hauteurs de case ; 1 = atlas)
 uniform float uStrokePx;      // épaisseur des traits (px)
 uniform sampler2D tStroke;    // traits longs : résumé par case (passe STROKE_FRAG)
+uniform sampler2D tAirC;      // « air » par case (solide, solide × lointain, nuages), filtrage linéaire
+uniform float uStrokeLit;     // 0–1 : part de la lumière des traits des montagnes comptée derrière tout solide (couchant)
 uniform float uWarmGlyph;     // indice d'atlas du rond chaud (reflet), -1 = aucun
+uniform float uSdfMoon;       // 1 : ronds de la lune et des étoiles au rayon continu (la lune glisse sans saut)
 uniform vec3 uWarmColor;      // couleur des reflets chauds
 ${VIEW_DIR_GLSL}
 ${PALETTE_GLSL}
@@ -820,7 +877,13 @@ float sdfDot(ivec2 cell, float I, vec2 pIn) {
 // trait long d'une case (rameau ou brin) : famille 1 ou 2, en mode trait, glyphe de famille
 bool isLongStroke(vec4 s, vec4 s2) {
   int f = int(s.y + 0.5);
-  return (f == 1 || f == 2) && s2.z > 0.5 && s2.z < 1.5 && s.w >= 99.0;
+  return (f == 1 || f == 2) && s2.z > 0.5 && s2.z < 1.5 && s.x > 0.5;
+}
+// règle : rien ne dessine plus sombre que ce qui est derrière. Une couleur plus sombre que le fond est relevée à
+// la luminosité du fond (teinte gardée) : elle ne se voit plus que par sa teinte, jamais comme un trou sombre.
+vec3 notDarker(vec3 c, vec3 behind) {
+  float lb = dot(behind, vec3(0.2126, 0.7152, 0.0722)), lc = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return lc < lb ? (lc > 1e-4 ? c * (lb / lc) : behind) : c;
 }
 // couverture au point p (px, relatif au centre de la case) d'un trait long d'angle deg (degrés)
 float strokeCov(float deg, vec2 p) {
@@ -851,11 +914,29 @@ void main() {
     vec2 tp = uPaintSoft / vec2(textureSize(tPaint, 0));
     vec4 pt = 0.25 * (texture(tPaint, uv + vec2(-0.5, -0.5) * tp) + texture(tPaint, uv + vec2(0.5, -0.5) * tp)
                     + texture(tPaint, uv + vec2(-0.5, 0.5) * tp) + texture(tPaint, uv + vec2(0.5, 0.5) * tp));
-    col = col * (1.0 - pt.a) + pt.rgb;
+    // couleur du fond doux (dé-prémultipliée), jamais plus sombre que ce qui est derrière lui (ciel éclairé, fond des
+    // montagnes) : à ses bords il se fond dans ce qui est derrière, pas dans un ciel nu
+    vec3 pc = pt.a > 1e-3 ? pt.rgb / pt.a : col;
+    // (seulement devant le ciel et le fond des montagnes : le sol, lui, n'est devant rien). Derrière, une montagne,
+    // c'est sa matière ET la lumière de ses traits (en moyenne, environ autant que la matière) : le plancher en tient
+    // compte, sinon la couronne paraît plus sombre que la montagne éclairée du couchant
+    float front = max(bd.a, smoothstep(-0.03, 0.0, dir.y));
+    // (cette estimation ne joue qu'au bord des solides, sur ~2 cases : à l'intérieur de la couronne le plancher reste la
+    // seule matière, sinon tout son fond doux s'éclaircit de jour et les ronds perdent leur contraste)
+    // bord : masque flouté rapporté au masque local (1 au cœur d'un solide, plus bas à moins de ~2 cases du vide) ;
+    // au couchant (uStrokeLit), les traits éclairés des montagnes sont bien plus clairs que leur matière : jusqu'à 2 ×
+    vec4 airP = texture(tAirC, uv);
+    float rim = 1.0 - smoothstep(0.75, 0.97, glow.a / max(airP.r - 0.85 * airP.g, 0.05));
+    vec3 behindF = col + bd.rgb * uBackdrop * rim * (1.0 + uStrokeLit);
+    col = mix(col, mix(pc, notDarker(pc, behindF), front), pt.a);
   }
   // masque doux de ce qui cache le soleil : solides proches (flouté avec le halo) et reliefs (couverture
   // de la passe arrière-plan, calculée même sans fond : opacité ≥ 0,7 même au plus lointain)
-  float near = smoothstep(0.03, 0.45, glow.a);
+  // solides proches : masque serré sur la silhouette (air par case, bilinéaire), pas le halo flouté qui débordait
+  // de plusieurs cases et assombrissait le ciel autour de la couronne au couchant (le masque ne cache que la
+  // lumière du soleil et les rayons, jamais plus loin que ce qui les cache vraiment)
+  vec4 airC = texture(tAirC, uv);
+  float near = smoothstep(0.3, 0.7, airC.r - 0.85 * airC.g);
   float hills = clamp(bd.a / 0.7, 0.0, 1.0);
   col += texture(tSkyLight, uv).rgb * (1.0 - near) * (1.0 - hills);
   // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs) ; sans masque
@@ -884,12 +965,17 @@ void main() {
     ivec2 inPx = px - cell * uCellPx;
     vec4 st = texelFetch(tState, cell, 0);
     vec4 st2 = texelFetch(tState2, cell, 0);
+    // pétale : dessiné par-dessus la famille de fond de la case (qui garde son glyphe)
+    float pw = st.w;
+    bool hasPetal = isPetal(pw);
+    if (hasPetal) st.w = -1.0;
     float g = pickGlyph(st, st2);
     float a = 0.0, warm = 0.0;
     ivec2 src = cell; // case dont la forme couvre ce pixel
     bool longOn = uLongStroke > 1.001;
     if (g >= 0.0 && !(longOn && isLongStroke(st, st2))) {
-      if (uSdfDots > 0.5 && int(st.y + 0.5) == 0 && !isPetal(st.w)) {
+      int fdot = int(st.y + 0.5);
+      if ((uSdfDots > 0.5 && fdot == 0) || (uSdfMoon > 0.5 && fdot == 3)) {
         a = sdfDot(cell, st.z, vec2(inPx) + 0.5);
         warm = abs(g - uWarmGlyph) < 0.5 ? 1.0 : 0.0;
       } else {
@@ -932,10 +1018,24 @@ void main() {
           float wrap = clamp(edge * glare * 2.3, 0.0, 1.0);
           gc = mix(gc, uBacklight * (0.55 + 0.6 * lum(gc)) + gc * 0.35, wrap * step(0.001, dot(uBacklight, uBacklight)));
         }
-        // trait d'un solide : opaque, couleur d'encre d'avant ; étoiles, nuages et pétales en vol s'ajoutent au ciel
+        // trait d'un solide : opaque, posé sur l'encre du fond sombre d'avant (le rose ne délave pas sur un ciel
+        // clair), mais jamais plus sombre que ce qui est derrière lui ; étoiles et nuages s'ajoutent au ciel
         int fam = int(st.y + 0.5);
-        float op = (petal || fam == 3 || fam == 8) ? 0.0 : a;
-        col = mix(col, ink, op) + a * gc * (1.0 + aux.z * uFlashGain);
+        vec3 gcol = gc * (1.0 + aux.z * uFlashGain);
+        if (petal || fam == 3 || fam == 8) col += a * gcol;
+        else col = mix(col, notDarker(ink + gcol, col), a);
+      }
+    }
+    if (hasPetal) {
+      // pétale en vol ou posé : par-dessus le fond de la case, ajouté (il s'allume dans la lumière)
+      float gp = uOrientedGlyph[int(petalGlyphOf(pw))];
+      float ap = texelFetch(tAtlas, ivec2(int(gp + 0.5) * uCellPx.x + inPx.x, inPx.y), 0).r;
+      if (ap > 0.0) {
+        vec4 aux = texelFetch(tAux, cell, 0);
+        vec3 pcol = petalColor(aux.x, petalI(pw), petalLying(pw));
+        pcol = mix(pcol, pcol * 1.25 + uGlare, sky.a);
+        pcol += uBacklight * uPetalSpark * sky.a * (0.5 + 0.5 * (1.0 - near));
+        col += ap * pcol;
       }
     }
   }
@@ -990,9 +1090,9 @@ void main() {
   }
   if (uMode == 1) {
     vec4 aux = texelFetch(tAux, cell, 0);
-    vec3 gc = g < 0.0 ? vec3(0.0) : isPetal(st.w) ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
+    vec3 gc = g < 0.0 ? vec3(0.0) : isPetal(st.w) ? petalColor(aux.x, petalI(st.w), petalLying(st.w)) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
     oColor = vec4(clamp(gc, 0.0, 1.0), 1.0);
   } else {
-    oColor = vec4((g + 1.0) / 255.0, st.y / 255.0, isPetal(st.w) ? (st.w + 1.0) / 255.0 : 0.0, 1.0);
+    oColor = vec4((g + 1.0) / 255.0, st.y / 255.0, isPetal(st.w) ? (petalGlyphOf(st.w) + 1.0) / 255.0 : 0.0, 1.0);
   }
 }`;

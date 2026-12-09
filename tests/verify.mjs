@@ -9,6 +9,7 @@
 //        --runs n passages par moment (pire et moyenne) (alias : stability-afk)
 //   node tests/verify.mjs palette          le rose reste le plus lumineux (jour, nuit)
 //   node tests/verify.mjs pulse [jour,…] [--runs n]   pulsation des ronds des fleurs (variation du diamètre affiché)
+//   node tests/verify.mjs contours [jour,…]  bande de 2 cases autour de la couronne et des pétales : jamais plus sombre que le fond
 //   node tests/verify.mjs portrait         cadrage en 1280×720 et 1920×1080 (site pour PC uniquement)
 //   options : --http (sert via http://127.0.0.1:4173 au lieu de file://), --headed
 import { chromium } from 'playwright-core';
@@ -795,6 +796,128 @@ try {
     }
     const tag = stab ? '-' + Object.entries(stab).map(([k, v]) => `${k}${v}`).join('-') : '';
     fs.writeFileSync(path.join(OUT, `slide${tag}.json`), JSON.stringify({ stab, results }, null, 1));
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
+  } else if (mode === 'contours') {
+    // Contours sombres (session 6) : règle « rien ne dessine plus sombre que ce qui est derrière ». Scène figée,
+    // pétales en vol ; image F, puis la même sans l'arbre ni les pétales (image B, le fond voisin). Dans une bande
+    // de 2 cases autour de la couronne et des pétales, là où le fond est le ciel ou le lointain (≥ 40 m), la
+    // luminosité moyenne de chaque case de F ne doit pas descendre sous celle de B (écart en niveaux 0–255).
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.cycles.bloom = 0.55; __sakura.cycles.paused = true; __sakura.autoQuality = false; });
+    await page.waitForTimeout(2500);
+    await hideUi(page);
+    const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
+    const LIMIT = 3;
+    for (const [day, name] of [[0.25, 'jour'], [0.5, 'couchant'], [0.78, 'nuit']]) {
+      if (only && !only.includes(name)) continue;
+      await page.evaluate((d) => { __sakura.freeze(false); __sakura.cycles.day = d; __sakura.petals.clear(); }, day);
+      const vp = page.viewportSize();
+      // pétales en vol : secousses de la couronne, puis la scène est figée
+      for (let i = 0; i < 6; i++) { await page.mouse.click(vp.width * (0.36 + 0.06 * i), vp.height * 0.33); await page.waitForTimeout(120); }
+      await page.waitForTimeout(900);
+      // captures d'écran réelles (la copie du canvas WebGL serait vide sans preserveDrawingBuffer), décodées dans la page
+      await page.evaluate(() => __sakura.freeze(true));
+      const settle = () => page.evaluate(async () => { for (let i = 0; i < 25; i++) await __sakura.nextFrame(); });
+      await settle();
+      const shotF = (await page.screenshot()).toString('base64');
+      const cellsF = await page.evaluate(() => { const R = __sakura.readCells(); return { glyph: Array.from(R.glyph), cat: Array.from(R.cat), oriented: Array.from(R.oriented) }; });
+      await page.evaluate(() => {
+        for (const m of [__sakura.tree.wood, __sakura.tree.blossoms]) if (m) m.visible = false;
+        if (__sakura.debug.petales) __sakura.debug.petales(false); else __sakura.petals.mesh.visible = false;
+      });
+      await settle();
+      const shotB = (await page.screenshot()).toString('base64');
+      const depthB = await page.evaluate(() => Array.from(__sakura.readDepthCells()));
+      await page.evaluate(() => {
+        for (const m of [__sakura.tree.wood, __sakura.tree.blossoms]) if (m) m.visible = true;
+        if (__sakura.debug.petales) __sakura.debug.petales(true); else __sakura.petals.mesh.visible = true;
+        __sakura.freeze(false);
+      });
+      const r = await page.evaluate(async ([shotF, shotB, R, D]) => {
+        // géométrie de la grille en px CSS (= px de l'écran en DPR 1) ; versions d'avant : déduite de la taille du canvas
+        const cvs = document.getElementById('view');
+        const dpr = cvs.width / cvs.clientWidth;
+        const G0 = __sakura.debug.grille ? __sakura.debug.grille() : (() => {
+          const st = __sakura.stats, cw = Math.floor(cvs.width / st.cols), ch = Math.floor(cvs.height / st.rows);
+          return { cols: st.cols, rows: st.rows, cw, ch, ox: Math.floor((cvs.width - st.cols * cw) / 2), oy: Math.floor((cvs.height - st.rows * ch) / 2) };
+        })();
+        const G = G0;
+        const decode = async (b64) => {
+          const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+          const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+          const g = cv.getContext('2d'); g.drawImage(bmp, 0, 0);
+          return { px: g.getImageData(0, 0, bmp.width, bmp.height).data, w: bmp.width, h: bmp.height };
+        };
+        const lumCells = (img) => {
+          const L = new Float32Array(G.cols * G.rows);
+          const r = cvs.getBoundingClientRect();
+          let all = 0;
+          for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++) {
+            let s = 0, n = 0;
+            for (let j = 0; j < G.ch; j++) {
+              const y = Math.round(r.top + (cvs.height - 1 - (G.oy + row * G.ch + j)) / dpr);
+              for (let i = 0; i < G.cw; i++) {
+                const x = Math.round(r.left + (G.ox + col * G.cw + i) / dpr), k = (y * img.w + x) * 4;
+                s += 0.2126 * img.px[k] + 0.7152 * img.px[k + 1] + 0.0722 * img.px[k + 2]; n++;
+              }
+            }
+            L[row * G.cols + col] = s / n; all += s / n;
+          }
+          L.mean = all / (G.cols * G.rows);
+          return L;
+        };
+        const LF = lumCells(await decode(shotF)), LB = lumCells(await decode(shotB));
+        const n = G.cols * G.rows, M = new Uint8Array(n);
+        let petalsN = 0, diffAll = 0;
+        for (let k = 0; k < n; k++) {
+          diffAll += Math.abs(LF[k] - LB[k]);
+          if (R.oriented[k]) { M[k] = 2; petalsN++; } else if (R.glyph[k] && R.cat[k] === 0) M[k] = 1;
+        }
+        const at = (c, rr) => (c < 0 || rr < 0 || c >= G.cols || rr >= G.rows ? 0 : M[rr * G.cols + c]);
+        const out = { crown: [], petal: [] };
+        for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++) {
+          const k = row * G.cols + col;
+          if (!(D[k] < 0 || D[k] >= 40)) continue; // fond : ciel ou lointain
+          // bande : à 2 cases ou moins d'une case de couronne / de pétale, sans être au cœur de la couronne
+          let nearC = false, nearP = false, inner = true;
+          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+            const m = at(col + i, row + j);
+            if (m === 1) nearC = true; else if (m === 2) nearP = true;
+            if (m !== 1) inner = false;
+          }
+          if (inner) continue;
+          const d = LB[k] - LF[k];
+          // la bande : les cases autour ET les cases de bord de la couronne (ou du pétale) elles-mêmes ;
+          // les cases de bord de la couronne sont aussi comptées à part (information)
+          if (M[k] === 1) (out.edge ||= []).push(d);
+          if (M[k] === 2 || nearP) out.petal.push(d); else if (M[k] === 1 || nearC) out.crown.push(d);
+          if (d > 3) (out.bad ||= []).push([col, row, +d.toFixed(1), nearP ? 'p' : 'c']);
+        }
+        const stat = (a) => {
+          const s = a.slice().sort((x, y) => x - y);
+          return { n: s.length, over: s.filter((d) => d > 3).length, mean: s.reduce((t, d) => t + Math.max(d, 0), 0) / Math.max(s.length, 1),
+            p99: s.length ? s[Math.floor(s.length * 0.99)] : 0, worst: s.length ? s[s.length - 1] : 0 };
+        };
+        return { crown: stat(out.crown), petal: stat(out.petal), edge: stat(out.edge || []), petalsN, meanF: LF.mean, meanB: LB.mean, diffAll: diffAll / n, bad: out.bad || [], G };
+      }, [shotF, shotB, cellsF, depthB]);
+      if (args.includes('--dump')) {
+        // diagnostic : les deux captures et les cases plus sombres que le fond (colonne, ligne depuis le bas, écart)
+        fs.writeFileSync(path.join(OUT, `contours-${name}-F.png`), Buffer.from(shotF, 'base64'));
+        fs.writeFileSync(path.join(OUT, `contours-${name}-B.png`), Buffer.from(shotB, 'base64'));
+        fs.writeFileSync(path.join(OUT, `contours-${name}.json`), JSON.stringify({ G: r.G, bad: r.bad }));
+      }
+      console.log(`     ${name} : luminosité moyenne F ${r.meanF.toFixed(1)}, B ${r.meanB.toFixed(1)}, |F − B| moyen par case ${r.diffAll.toFixed(2)} (contrôle : les deux images diffèrent)`);
+      console.log(`     ${name} : cases de bord de la couronne (information) : ${r.edge.n}, ${r.edge.over} plus sombres que le fond de > 3 niveaux, p99 ${r.edge.p99.toFixed(1)}`);
+      for (const [k, label] of [['crown', 'couronne'], ['petal', 'pétales']]) {
+        const s = r[k];
+        report(`${name} : bande de 2 cases autour ${k === "crown" ? "de la couronne" : "des pétales"}, jamais plus sombre que le fond voisin (p99 de l'écart ≤ ${LIMIT})`,
+          s.p99 <= LIMIT, `${s.n} cases (fond : ciel ou lointain), ${s.over} plus sombres de > 3 niveaux (${(100 * s.over / Math.max(s.n, 1)).toFixed(1)} %), `
+          + `écart moyen ${s.mean.toFixed(2)}, p99 ${s.p99.toFixed(1)}, pire ${s.worst.toFixed(1)}${k === 'petal' ? `, ${r.petalsN} cases de pétales` : ''}`);
+      }
+    }
+    await hideUi(page, false);
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'pulse') {

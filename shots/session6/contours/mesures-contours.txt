@@ -1,0 +1,18 @@
+OK    jour : bande de 2 cases autour de la couronne, 885 cases (fond : ciel ou lointain), 6 plus sombres de > 3 niveaux (0.7 %), écart moyen 0.05, p99 1.9, pire 9.3
+OK    jour : bande de 2 cases autour des pétales, 234 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -1.1, pire -0.7, 267
+ÉCHEC couchant : bande de 2 cases autour de la couronne, 976 cases (fond : ciel ou lointain), 24 plus sombres de > 3 niveaux (2.5 %), écart moyen 0.28, p99 12.5, pire 2
+OK    couchant : bande de 2 cases autour des pétales, 200 cases (fond : ciel ou lointain), 1 plus sombres de > 3 niveaux (0.5 %), écart moyen 0.03, p99 -1.7, pire 6.5, 
+OK    nuit : bande de 2 cases autour de la couronne, 881 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -4.3, pire 1.7
+OK    nuit : bande de 2 cases autour des pétales, 243 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -4.7, pire -2.8, 217
+OK    jour : bande de 2 cases autour de la couronne, 879 cases (fond : ciel ou lointain), 2 plus sombres de > 3 niveaux (0.2 %), écart moyen 0.01, p99 -2.1, pire 3.9
+OK    jour : bande de 2 cases autour des pétales, 277 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -0.3, pire 0.8, 264 
+ÉCHEC couchant : bande de 2 cases autour de la couronne, 969 cases (fond : ciel ou lointain), 27 plus sombres de > 3 niveaux (2.8 %), écart moyen 0.32, p99 13.5, pire 2
+OK    couchant : bande de 2 cases autour des pétales, 188 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -1.8, pire -1.4,
+OK    nuit : bande de 2 cases autour de la couronne, 934 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -4.3, pire -3.0
+OK    nuit : bande de 2 cases autour des pétales, 206 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -11.7, pire -8.9, 23
+OK    jour : bande de 2 cases autour de la couronne, 946 cases (fond : ciel ou lointain), 4 plus sombres de > 3 niveaux (0.4 %), écart moyen 0.05, p99 1.6, pire 9.4
+OK    jour : bande de 2 cases autour des pétales, 204 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -0.5, pire -0.4, 263
+ÉCHEC couchant : bande de 2 cases autour de la couronne, 991 cases (fond : ciel ou lointain), 25 plus sombres de > 3 niveaux (2.5 %), écart moyen 0.29, p99 13.7, pire 2
+OK    couchant : bande de 2 cases autour des pétales, 142 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -2.5, pire -2.0,
+OK    nuit : bande de 2 cases autour de la couronne, 950 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -4.0, pire 2.0
+OK    nuit : bande de 2 cases autour des pétales, 159 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -3.0, pire -2.3, 179

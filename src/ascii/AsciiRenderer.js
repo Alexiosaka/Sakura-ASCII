@@ -106,6 +106,7 @@ export class AsciiRenderer {
       // choix par la forme : candidats par famille (null = aucun), exposant de contraste, marge de maintien
       shapeCandidates: [], shapeContrast: 1.6, shapeKeep: 0.25,
       dotBand: 0.05, // ronds au rayon continu : zone morte de l'intensité affichée
+      sdfMoon: true, // lune (et étoiles) en ronds au rayon continu : la lune glisse au pixel près, sans saut de palier
       ...o,
     };
     const O = this.o;
@@ -147,6 +148,9 @@ export class AsciiRenderer {
     const glyphU = {
       tRamp: { value: this.rampTex },
       uOrientedGlyph: { value: new Array(ORIENTED_GLYPHS).fill(0) },
+      // traits et contour (mêmes tableaux que la passe d'état) : fond reconstruit sous un pétale
+      uFamGlyphP: { value: new Array(CATS * 4).fill(-1) },
+      uContourP: { value: new Array(CONTOUR_GLYPHS).fill(-1) },
     };
     this.glyphUniforms = glyphU;
     const gridI = { value: [1, 1] };
@@ -193,6 +197,8 @@ export class AsciiRenderer {
       uByShape: { value: O.shapes.byShape ? 1 : 0 }, tShapeTab: { value: null },
       uShapeContrast: { value: O.shapeContrast }, uShapeKeep: { value: O.shapeKeep },
       uDotBand: { value: O.shapes.sdfDots ? O.dotBand : 0 },
+      uBehind: { value: 1 }, uBehindCov: { value: 0 }, uFamLum: { value: new Array(CATS).fill(0.5) },
+      uTint: palette.uTint, uTintAmt: palette.uTintAmt,
       ...this.depthUniforms,
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
@@ -228,8 +234,8 @@ export class AsciiRenderer {
       tCellCat: { value: null }, tMoment: { value: null }, tCellExtra: { value: null },
       uSdfDots: { value: O.shapes.sdfDots ? 1 : 0 }, uDotRows: { value: O.shapes.dotRows },
       uDotSize: { value: new THREE.Vector2(O.shapes.dot[0], O.shapes.dot[O.shapes.dot.length - 1]) },
-      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null },
-      uWarmColor: { value: hexToVec3(O.warmColor) },
+      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 },
+      uWarmColor: { value: hexToVec3(O.warmColor) }, uSdfMoon: { value: O.sdfMoon ? 1 : 0 },
     });
     this.stroke = new Pass(STROKE_FRAG, { tState: { value: null }, tState2: { value: null }, tCellExtra: { value: null }, uGrid: gridI });
     this.rays = new Pass(RAYS_FRAG, { tAir: { value: null }, uSunUV: this.composite.uniforms.uSunUV, uAspect: { value: 1 }, uGrid: gridI });
@@ -253,6 +259,8 @@ export class AsciiRenderer {
       hexToVec3(a, this.paletteUniforms.uCatA.value[i]);
       hexToVec3(b, this.paletteUniforms.uCatB.value[i]);
       hexToVec3(l || a, this.paletteUniforms.uCatL.value[i]);
+      const A = this.paletteUniforms.uCatA.value[i], B = this.paletteUniforms.uCatB.value[i];
+      this.state.uniforms.uFamLum.value[i] = 0.5 * (0.2126 * (A.x + B.x) + 0.7152 * (A.y + B.y) + 0.0722 * (A.z + B.z));
     });
     if (p.haze) hexToVec3(p.haze, this.paletteUniforms.uHaze.value);
     this.setBackground(p.background);
@@ -272,7 +280,10 @@ export class AsciiRenderer {
   setGlow(g) { this.composite.uniforms.uGlow.value = g; }
 
   /** Force du fond doux (0 = aucun : formes posées sur le ciel), réglée à chaque image (plus faible la nuit). */
-  setPaint(strength) { this.paint.uniforms.uPaintStrength.value = strength; }
+  setPaint(strength, strokeLit = 0) {
+    this.paint.uniforms.uPaintStrength.value = strength;
+    this.composite.uniforms.uStrokeLit.value = strokeLit;
+  }
 
   /**
    * Stabilisation dans le temps (diagnostic) : { denoise, hyst, hystAbs, hystK (nombre ou tableau), famKeep,
@@ -293,6 +304,8 @@ export class AsciiRenderer {
     u.uContourHyst.value = d.contourHyst ?? O.contourHyst;
     u.uLinkTol.value = d.linkTol ?? O.linkTol;
     u.uShapeKeep.value = d.shapeKeep ?? O.shapeKeep;
+    u.uBehind.value = d.behind ?? 1;
+    u.uBehindCov.value = d.behindCov ?? 0;
   }
 
   /**
@@ -395,6 +408,7 @@ export class AsciiRenderer {
         const lin = L > 1 ? l / (L - 1) : 0;
         const byInk = Math.pow(inkOf(lvl) / maxInk, inkGamma);
         data[row * MAX_VARIANTS * 4 + 2] = l === 0 ? 0 : inkMix * byInk + (1 - inkMix) * lin;
+        data[row * MAX_VARIANTS * 4 + 3] = l === 0 ? 0 : inkOf(lvl); // encre réelle (part de la case)
       });
       levelsU[cat] = Math.max(2, L);
       this.sortedRamps.push(sorted.map((lvl) => lvl.join('')));
@@ -410,6 +424,8 @@ export class AsciiRenderer {
     const ct = this.state.uniforms.uContour.value;
     ct.fill(-1);
     if (contourGlyphs) contourGlyphs.slice(0, CONTOUR_GLYPHS).forEach((c, i) => { ct[i] = idx(c); });
+    g.uFamGlyphP.value = fam.slice();
+    g.uContourP.value = ct.slice();
 
     // 4. choix par la forme : vecteur de forme de chaque glyphe, candidats par famille
     //    (une seule texture : la passe d'état est déjà à 15 textures sur 16)
@@ -604,6 +620,7 @@ export class AsciiRenderer {
     c.tState2.value = this.stateA.textures[2];
     c.tGlow.value = this.glowB.texture;
     c.tPaint.value = this.paintRT.texture;
+    c.tAirC.value = this.glowS.textures[1];
     if (this.o.shapes.longStroke > 1.001) {
       const su = this.stroke.uniforms;
       su.tState.value = this.stateA.textures[0]; su.tState2.value = this.stateA.textures[2]; su.tCellExtra.value = this.cellRT.textures[4];

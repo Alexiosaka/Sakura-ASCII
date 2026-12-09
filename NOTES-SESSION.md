@@ -81,9 +81,52 @@ surchargés, pour `verify.mjs --html`), `tools/probe-eval.mjs`. `verify.mjs puls
   un octet par case, boucle sautée hors des traits) ; tenus en cases 9 × 9 (passes par case allégées).
 - **Cases carrées (D)** : le plus proche du koi, mais le glissement de la bande proche échoue (0,22) et roche et
   plaine fourmillent davantage (cases plus larges).
-- **Choix de l'utilisateur** : variante **C** (rayon continu 5 × 9, fond doux, traits courts), D, L et le choix par la
+- **Choix de l'utilisateur** (après le prototype) : variante **C** (rayon continu 5 × 9, fond doux, traits courts), D, L et le choix par la
   forme gardés en options. Perf de C au couchant sous pluie : un passage à 33 ms (le budget est à la limite) : à
   remesurer sur 3 passages.
+
+### Contours sombres (après accord) : fait
+Retour utilisateur : contours noirs autour de la couronne et des pétales, surtout de jour (`videos/afk-A.webm`,
+2,5 s). Règle : **aucun élément ne dessine plus sombre que ce qui est derrière lui** ; le masque du soleil ne cache
+que la lumière du soleil et des rayons. Causes trouvées (toutes trois) :
+1. case de bord gagnée par les fleurs (priorité) mais trop faible pour dessiner → vide, la montagne y perdait ses
+   traits ; 2. chaque trait était posé sur l'encre sombre d'avant (`mix(col, ink, a) + gc`) : un rond faible sur un ciel
+   clair ressortait plus sombre que le ciel ; 3. fond doux sans plancher (rose à ~16 %) ; 4. au couchant, le masque
+   du soleil (halo flouté) débordait de plusieurs cases autour de la couronne ; 5. un pétale effaçait la case.
+Corrections :
+- **Passe d'état** : si la famille de devant dessine un palier vide, la case passe à celle des familles présentes
+  (≥ 5 %) qui **dessine le plus de lumière** (`drawnLum` = encre réelle du glyphe, rangée en `tRamp.a`, × luminosité
+  de la couleur de la famille `uFamLum`, teinte de l'heure comprise, × intensité) ; la famille affichée à l'image
+  précédente garde 50 % d'avantage. (Comparer des positions d'encre normalisées ne voulait rien dire d'une famille à
+  l'autre ; choisir la plus présente tombait sur la brume.) **Essayé et retiré** : étendre la règle aux cases de
+  bord couvertes < 0,5 (`uBehindCov`, 0 par défaut) : couchant meilleur (1,4 %), mais les bords oscillaient au vent
+  entre fleur et rameau ou roche (2 cases qui clignotent ; fleurs 18, bois 42 en rotation), même avec hystérésis.
+- **Pétales** : la case garde sa famille de fond (palier, trait, contour) ; le pétale est codé dans `w` (glyphe =
+  partie entière, intensité = fraction / 0,9 : `petalGlyphOf`, `petalI`, `petalLying`) et dessiné par-dessus, ajouté.
+  `pickGlyph` reconstruit le trait ou le contour du fond (`uFamGlyphP`, `uContourP`). La mémoire suit aussi ces cases.
+- **Passe finale** : `notDarker(c, derrière)` (luminosité relevée, teinte gardée) pour le fond doux et pour chaque
+  trait (plus d'encre sombre visible) ; plancher du fond doux seulement devant le ciel ou le fond des montagnes (le sol
+  n'est devant rien) ; près des bords (`rim` : halo flouté rapporté au masque local, ~2 cases), « derrière » compte
+  aussi la lumière des traits des montagnes (≈ leur matière, × 2 au couchant : `uStrokeLit` = 1,5 × `dusk`).
+  Partout ailleurs ce surplus délavait la couronne (essayé : saumon clair au couchant, rose vif de jour).
+- **Masque du soleil** serré : `tAirC` (« air » par case, bilinéaire) au lieu du halo flouté.
+- Crochet `debug.arbre` réparé (il visait un `tree.group` inexistant) ; `debug.petales`, `debug.grille`.
+**Mesure** `verify.mjs contours [--dump]` : scène figée avec pétales en vol, captures Playwright (la copie du canvas
+WebGL était vide), avec / sans arbre ni pétales ; bande de 2 cases autour de la couronne et des pétales (cases de bord
+comprises, cœur de couronne exclu), fond = ciel ou lointain (≥ 40 m) ; critère p99 de (fond − image) ≤ 3 niveaux.
+`tools/contours-diag.py` entoure les cases fautives. Résultats (3 passages, `shots/session6/contours/mesures-contours.txt`) :
+
+| | prototype | après |
+|---|---|---|
+| couronne jour | 3,2 % plus sombres (échec) | 0,2-0,3 % (ok) |
+| pétales jour | 2,2 % (échec) | 0 % |
+| couronne couchant | 3,3 % (p99 ~14) | **2,5-2,8 % (échec)** |
+| nuit, pétales couchant | ok | ok |
+Reste au couchant : des cases de bord de la couronne, en partie couvertes, devant les traits très éclairés de la
+montagne (un rond couvre moins qu'un trait). Le liseré sombre visible, devant le ciel comme devant la montagne, a
+disparu (`planche-couronne-ciel.png`, `planche-couronne-montagnes.png`). Stabilité gardée : 0 case qui clignote,
+fourmillement de jour 5,62 (bois 8,8 : à surveiller). Zooms ×2 : `shots/session6/contours/planche-*.png`
+(`tools/contours-zoom.mjs`).
 
 ## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe
 
