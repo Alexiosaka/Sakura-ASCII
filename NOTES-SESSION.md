@@ -140,6 +140,51 @@ disparu (`planche-couronne-ciel.png`, `planche-couronne-montagnes.png`). Stabili
 fourmillement de jour 5,62 (bois 8,8 : à surveiller). Zooms ×2 : `shots/session6/contours/planche-*.png`
 (`tools/contours-zoom.mjs`).
 
+### Généralisation (après accord) : fait — état final de la session 6
+- **Toutes les vues** de `tests/compare.mjs` : `shots/session6/apres/` (39), côte à côte avec `shots/session5/apres`
+  (= début de session 6) dans `shots/session6/comparaison/` (+ `00-vignettes-apres.png`) : `python -I tools/session6-compare.py`.
+- **Fond doux du sol** (herbe, tapis, plaine) : intensité ramenée vers 0,45 (× 0,35 de contraste) dans `PAINT_FRAG` :
+  plus de stries rayonnantes autour de l'arbre dans la vue plongeante.
+- **Fourmillement** : hystérésis de l'herbe × 1,4 (`hystK`, `main.js`) ; famille de derrière ≥ 15 % de la case ; zone
+  morte de la lune × 1,6. **Essayé et retiré** : plaine à 3 paliers + hystérésis × 1,5 et brume dédoublonnée
+  (la plaine collait : glissement 0,22 au couchant, 0,295 la nuit, plaine 53 au couchant) ; rameau derrière les
+  fleurs à 35 % (un passage : pas concluant). Un passage seul ne permet pas de conclure (herbe de nuit 7 → 13,8
+  entre deux passages sans changement qui la touche).
+- `verify.mjs config` : ligne `PETAL_GLYPHS` de référence mise à jour (formes dessinées).
+
+#### Mesures finales (1600×900 pour la stabilité, 1080p pour la perf ; Edge headless, UHD 630, sur secteur ;
+3 passages : pire / moyenne) — `shots/session6/mesures-finales.txt`
+| | jour | couchant | nuit | session 5 (j / c / n, pire) |
+|---|---|---|---|---|
+| fourmillement 3×3 (≤ 6) | **6,52 / 5,49** | **6,81 / 5,81** | **7,4 / 6,41** | 9,7 / 7,2 / 8,9 |
+| stricte centrée (critère de l'utilisateur) | **12,3 / 10,2** | **10,5 / 10,2** | **10,0 / 9,9** | 15,2 / 13,9 / 11,3 |
+| herbe 3×3 (≤ 8) | 7,7 / 5,3 | 8,9 / 6,6 | 10,4 / 8,5 | 8,8 / 17,5 / 16,3 |
+| plaine 3×3 | 8,1 / 8,0 | 16,8 / 15,5 | 18,7 / 16,9 | 10,1 / 27,4 / 19,8 |
+| fleurs / bois / roche 3×3 (moyenne) | 3,6 / 7,7 / 6,5 | 3,5 / 10,4 / 4,2 | 2,7 / 10,3 / 3,8 | — |
+| glissement à 6 images, pire (proche, sol, plaine, lointain) | 0,44 0,41 0,46 0,67 | 0,57 0,47 0,39 0,71 | 0,57 0,50 0,43 0,68 | plaine couchant 0,275 |
+| tronc à 2 s (S ≥ 0,3) | 0,23 / 0,32 | **0,14** / 0,33 | 0,31 / 0,36 | 0,23 / 0,25 / 0,21 |
+| traînée | 0 | 0 | 0 | 0 |
+| caméra fixe : cases qui clignotent (3 passages) | 0 | 0 | 0 | 0 |
+| perf 1080p pluie max, p95 (3 passages) | 16,8 / 16,8 / 16,8 | 16,8 / 17,1 / 16,8 | — | 16,8 |
+| perf 1080p au calme, p95 | 16,8 × 3 | 16,8 / **33,2** / 16,8 | — | 16,8 |
+| contours : bande de 2 cases (p99 ≤ 3) | ok (0,4 %) | **échec** (couronne 2,6 %, p99 8,7) ; pétales ok | ok | — |
+- Pulsation des ronds (3 passages, jour) : caméra fixe |Δ| 0,001 px ; rotation |Δ| 0,026 / 0,022 px, sauts ≥ 1 px
+  0,43 / 0,33 %. Palette verte (jour, nuit). Pic du couchant : première image des rayons 18,0 / 17,0 / 19,9 ms
+  (au lieu de 61 / 23 / 23), pire image 19 à 22 ms ailleurs. `npm test`, `smoke`, `a11y`, `config`, `controls`,
+  `afk`, `seed`, `seeds 6` : verts.
+
+#### Reste ouvert (session 6)
+- **Perf au couchant** : le budget GPU est à la limite en 1080p sur l'UHD 630 (un passage au calme à p95 33 ms ; sous
+  pluie, 3 passages tenus). Pistes : fond doux à la résolution des cases, moins de prises dans la passe finale.
+- **Contours au couchant** : 2,5-2,8 % des cases de la bande (bords de couronne en partie couverts devant les traits
+  très éclairés des montagnes) ; la règle étendue aux bords (< 0,5) faisait osciller les bords au vent.
+- **Bois** : 7,7 à 10,4 en moyenne (règle du « derrière » : rameaux dans les trous de la couronne) ; **roche de jour**
+  6,5 (seuil 5) ; **tronc à 2 s au couchant** : un passage à 0,14.
+- **Contre-jour** : les lobes de la couronne devant le ciel très clair deviennent rose pâle (plancher de luminosité) :
+  sans liseré sombre, mais moins contrastés. À juger par l'utilisateur.
+- Non vérifié : écran à DPR 1,5 ou 2 (formes dessinées à la taille de l'atlas : devraient suivre), autre carte
+  graphique, sensation réelle (vidéos headless à 25 i/s seulement).
+
 ## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-e988-contexte-projet-linear-dawn.md`.

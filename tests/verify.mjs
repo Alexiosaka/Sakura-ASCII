@@ -1027,7 +1027,8 @@ try {
   } else if (mode === 'config') {
     // réglages cassés : la page doit démarrer avec les défauts et afficher un message discret
     const src = fs.readFileSync(path.join(root, 'sakura-ascii.html'), 'utf8');
-    const glyphLine = 'PETAL_GLYPHS: ["-", "\\\\", "|", "/", "~", "*"]';
+    // (session 6 : les pétales sont des formes dessinées ; une ligne cassée reste une valeur invalide)
+    const glyphLine = 'PETAL_GLYPHS: ["─", "╲", "│", "╱", "∙", "•"]';
     if (!src.includes(glyphLine)) throw new Error('ligne PETAL_GLYPHS introuvable');
     const cases = [
       // virgule retirée après FONT_SIZE (quelle que soit sa valeur) : erreur de syntaxe dans le bloc
