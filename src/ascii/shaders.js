@@ -761,6 +761,12 @@ void main() {
     oColor = vec4(b0, b1, b2, 255.0) / 255.0;
     return;
   }
+  if (uMode == 4) {
+    // intensité de la case (après débruitage), 16 bits
+    float v = floor(clamp(st.z, 0.0, 1.0) * 65535.0 + 0.5);
+    oColor = vec4(mod(v, 256.0), floor(v / 256.0), 0.0, 255.0) / 255.0;
+    return;
+  }
   if (uMode == 3) {
     vec4 c = texelFetch(tCellCat, cell, 0), c2 = texelFetch(tCellCat2, cell, 0), c3 = texelFetch(tCellCat3, cell, 0);
     float w = fam < 4 ? c[fam] : (fam < 8 ? c2[fam - 4] : c3[fam - 8]);

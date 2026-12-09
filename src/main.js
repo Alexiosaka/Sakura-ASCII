@@ -527,6 +527,9 @@ window.__sakura = {
   camMatrices: () => ({ P: camera.projectionMatrix.elements.slice(), W: camera.matrixWorld.elements.slice(), V: camera.matrixWorldInverse.elements.slice() }),
   /** tests : profondeur (m) de la famille affichée par case, -1 = ciel */
   readDepthCells: () => ascii.readDepthCells(),
+  /** tests : intensité par case (après débruitage) et position d'encre des paliers de chaque famille */
+  readIntensityCells: () => ascii.readIntensityCells(),
+  rampLevels: () => ascii.rampLevels(),
   /** tests : couverture brute des fleurs et de la famille affichée par case */
   readCoverCells: () => ascii.readCoverCells(),
   /** azimut de caméra (degrés) qui regarde vers le soleil, au moment courant du cycle */

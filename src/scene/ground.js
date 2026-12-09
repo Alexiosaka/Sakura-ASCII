@@ -141,6 +141,14 @@ void main() {
   vec2 pA = vec2(r / (0.75 * stretch), th * r / 0.75), pB = vec2(r / (0.75 * stretch), th2 * r / 0.75 + 31.0);
   float pn = mix(vnoise(pA), vnoise(pB), seam) * 0.75 + mix(vnoise(pA * 1.7 + 5.1), vnoise(pB * 1.7 + 5.1), seam) * 0.25;
   float Iplain = (0.08 + 0.5 * smoothstep(0.25, 0.85, pn) + 0.06 * sway) * lightG * uGrassGain;
+  // la nuit, la lumière baisse l'intensité de la plaine en plein sur le seuil du premier palier (vide | point) :
+  // des points épars s'allumaient et s'éteignaient. On la sort de cette zone : un point franc (≈ 0,42, au milieu
+  // du premier palier) là où le motif ancré dépasse un seuil à bord net, rien ailleurs (≈ 0,05) ; la nuit se lit
+  // dans la couleur (teinte de l'éclairage), plus dans le choix du palier. (Essayé à toute heure : pire de jour et
+  // au couchant, les cases au bord du motif retombent entre les deux.)
+  float nightP = smoothstep(0.85, 0.6, uSkyLight);
+  float Inight = mix(0.05, 0.42, smoothstep(0.6, 0.64, pn)) * uGrassGain;
+  Iplain = mix(Iplain, Inight, nightP);
   // brume au pied des collines : une bande basse, très douce et morcelée (plaques ancrées au sol)
   float hazeW = smoothstep(32.0, 40.0, r) * smoothstep(0.25, 0.75, mix(vnoise(vec2(th * 4.0, r * 0.12) + 2.3), vnoise(vec2(th2 * 4.0, r * 0.12) + 7.7), seam));
   float Ihaze = (0.14 + 0.12 * pn) * mix(1.0, uSkyLight, 0.5) * uGrassGain;

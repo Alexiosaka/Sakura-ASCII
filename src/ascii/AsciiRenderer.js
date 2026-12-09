@@ -573,6 +573,19 @@ export class AsciiRenderer {
     return out;
   }
 
+  /** Tests : intensité (0–1, après débruitage) de chaque case, et position d'encre des paliers par famille. */
+  readIntensityCells() {
+    const b = this._probeRead(4);
+    const n = this.cols * this.rows, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = (b[i * 4] + b[i * 4 + 1] * 256) / 65535;
+    return out;
+  }
+
+  rampLevels() {
+    const d = this.rampTex.image.data, L = this.state.uniforms.uLevels.value;
+    return Array.from({ length: CATS }, (_, cat) => Array.from({ length: L[cat] }, (_, l) => d[(cat * MAX_LEVELS + l) * MAX_VARIANTS * 4 + 2]));
+  }
+
   /** Tests : couverture brute (0–1, avant tout maintien) des fleurs et de la famille affichée, et source de la mémoire, par case. */
   readCoverCells() {
     const b = this._probeRead(3);

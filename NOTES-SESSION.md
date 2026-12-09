@@ -113,6 +113,59 @@ passages (2 à 16). Pistes : intensité de la plaine de nuit hors du seuil du 1e
   toujours le soleil). Les deux côte à côte : `shots/session5/montagnes-matiere-vs-ciel.png` (choix à toi).
   Accès de test `__sakura.debug.fond(v)`. Zooms du bord : `node tools/crown-edge-zoom.mjs <html> <dossier>`.
 
+### Reprise (9 décembre 2026) — plaine de nuit, mesures fiabilisées, validation (commit « session 5, final »)
+- **Plaine de nuit** (`ground.js`) : son intensité tombait entre 0,05 et 0,27, juste sous le seuil vide | point
+  (0,274, `tools/plain-intensity.mjs`). La nuit (`uSkyLight` 0,85 → 0,6), elle devient bimodale : point franc
+  (0,42, milieu du 1er palier) là où le motif ancré `pn` > 0,62 (bord net), sinon 0,05. Glissement plaine de nuit
+  pire 0,015 → 0,31, moyenne 0,12 → 0,35. **Essayé à toute heure et retiré** : pire (plaine jour 8,3 → 14,5,
+  couchant 19 → 25,7) ; les cases au bord du motif moyennent point et vide et retombent près du seuil.
+- **Liens** (`tools/link-breaks.mjs`) : ~1 % des cases par image prennent une décision neuve (toutes familles). Le
+  fourmillement restant ne vient donc pas des décisions au seuil, mais surtout de l'écart entre le transport par
+  cases entières (rendu) et le suivi continu (mesure), fort là où la profondeur varie vite dans une case (« proche »).
+- **Mesures** (`verify.mjs slide`) : `--runs n` (pire et moyenne), glissement à long intervalle `--long` (120 images
+  = 2 s ; le tronc n'avance que de 2-3 cases en 1 s : 2 à 7 cases en 2 s), critère S ≥ 0,3 pour le tronc seulement
+  (les bandes du sol ont des fondus liés à la distance à la caméra, qui restent à l'écran par construction : S
+  négatif à 2 s pour la plaine, même sans mémoire). Fourmillement en trois chiffres, plus un quatrième :
+  trajectoire 3×3 (critère), trajectoire stricte (B absent de la case suivie, aucune exclusion), stricte centrée
+  (seulement les points à moins de 0,3 case du centre aux trois images : sans ambiguïté d'arrondi), case d'écran.
+- Accès de test : `__sakura.readIntensityCells()`, `rampLevels()` (sonde `uMode 4`).
+
+#### Mesures finales (1600×900, Edge headless, UHD 630, sur secteur ; 3 passages : pire / moyenne)
+| | jour | couchant | nuit |
+|---|---|---|---|
+| fourmillement trajectoire 3×3 (critère ≤ 6) | **9,7 / 7,3** | **7,2 / 6,3** | **8,9 / 6,2** |
+| trajectoire stricte (information) | 359 / 352 | 358 / 336 | 312 / 298 |
+| stricte centrée (information) | 15,2 / 14,1 | 13,9 / 11,4 | 11,3 / 10,9 |
+| case d'écran (information) | 87 / 86 | 92 / 86 | 77 / 72 |
+| herbe 3×3 (≤ 8) | **8,8 / 8,2** | **17,5 / 13,8** | **16,3 / 15,1** |
+| plaine 3×3 (pas de seuil propre) | 10,1 / 8,9 | 27,4 / 22,0 | 19,8 / 16,1 |
+| fleurs 3×3 | 22,3 / 9,5 | 9,0 / 6,7 | 15,0 / 6,5 |
+| glissement à 6 images, pire (proche, sol, plaine, lointain) | 0,44 0,42 0,46 0,71 | 0,41 0,47 **0,275** 0,71 | 0,38 0,44 0,31 0,70 |
+| tronc à 2 s (S ≥ 0,3) | **0,23 / 0,31** | **0,25 / 0,33** | **0,21 / 0,31** |
+| traînée | 0 | 0 | 0 |
+Référence **sans aucune stabilisation** (`--stab` tout coupé, 2 passages) : 3×3 jour 36,5, nuit 30,9 ; stricte
+centrée 159 / 120 ; tronc à 2 s 0,31 (pire 0,27) jour, 0,38 (pire 0,35) nuit. Le tronc à 2 s n'atteint donc pas
+0,3 au pire même sans mémoire (renouvellement réel : contre-jour et orientation des traits changent avec l'angle) ;
+avec la stabilisation, la part « non décalée » reste basse (0,04 à 0,15) : pas de collage visible de jour, un léger
+écart la nuit (0,31 contre 0,38). Le seuil 0,3 à 2 s n'est **pas** atteint et n'a pas été baissé.
+L'étape 2 annonçait 6,7 de jour sur un seul passage : avec 3 passages, le critère 3×3 ≤ 6 n'est tenu ni avant ni
+après ces changements (étape 2, nuit : 6,44 / 5,81). Le chiffre strict brut est dominé par l'arrondi du suivi
+(un point qui avance d'une fraction de case tombe tantôt dans une case, tantôt dans sa voisine) ; le critère 3×3,
+lui, peut masquer un vrai clignotement de semis (B = vide ou « . » presque toujours voisin). La stricte centrée
+borne le vrai clignotement : ~11-14 pour 1000 cases encrées par seconde, contre 120-160 sans stabilisation.
+Caméra fixe (`stability`) : 0 case qui clignote, jour, couchant, nuit. **Perf 1080p sous pluie max, sur secteur** :
+p95 16,8 ms jour et couchant (un pic isolé à 83 ms au couchant). `npm test`, `smoke`, `stability`, `palette`, `a11y`,
+`config`, `controls`, `afk`, `seed`, `seeds` : verts.
+Captures : `shots/session5/avant|apres` + `comparaison/` (planches, `python -I tools/session5-sheets.py`) ;
+cartes de différence `diff-avant`, `diff-apres` (étape 2), `diff-etape3`, côte à côte `diff-comparaison.png`.
+
+#### Reste ouvert (session 5)
+- Fourmillement : herbe (bande « proche » < 12 m : brins de `grass.js`, 17 à 75 pour 1000) et plaine au couchant.
+  Piste : profondeur de la case plus fidèle au contenu affiché pour les brins proches (la famille dominante mêle
+  brin et sol), ou tolérance de suivi à 5×5 pour le proche qui avance de plus d'une case par image.
+- Glissement de la plaine au couchant : 0,275 au pire (0,33 en un passage à l'étape 2).
+- Choix laissés à l'utilisateur : `SKY.mountainBackdrop` (matière ou ciel), couleur du tronc (session 4).
+
 ## Session 4, phase 2 (8 décembre 2026) : terminée
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-aa99-contexte-projet-woolly-llama.md` (étapes 0 à 9).
@@ -447,7 +500,8 @@ caméra, interface, AFK. `loadConfig` accepte les booléens. Qualité automatiqu
 `npm test` ; `verify.mjs` : `smoke` (dont icônes), `stability` (0 case qui clignote : 3 retours A→B→A rapides en
 2,5 s, jour/couchant/nuit), `stability-afk` (total ≤ 6, tapis ≤ 8, roche ≤ 5, herbe ≤ 8 si ≥ 50 cases),
 `perf` (p95 ≤ 17,5 ms en 1080p sous pluie max, jour et couchant — **sur secteur** : sur batterie Edge est bridé
-à 30 i/s), `palette`, `a11y`, `config`, `controls`, `afk`, `seed`, `seeds`.
+à 30 i/s), `palette`, `a11y`, `config`, `controls`, `afk`, `seed`, `seeds`. Session 5 : `slide --runs 3` (pire et
+moyenne ; un seul passage ne permet pas de conclure), tronc jugé à 2 s.
 
 ## 6. Ce qui reste ouvert (fin de session 4)
 
