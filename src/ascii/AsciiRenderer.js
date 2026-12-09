@@ -432,6 +432,20 @@ export class AsciiRenderer {
     du.tSCat.value = this.sceneRT.textures[1]; du.tSCat2.value = this.sceneRT.textures[3]; du.tSCat3.value = this.sceneRT.textures[5];
     du.uSS.value = ss;
     this.reset = true;
+    this.warmUp();
+  }
+
+  /**
+   * Préchauffage : rend une fois les passes qui ne tournent que dans certains moments (rayons du couchant),
+   * pour que leur programme soit compilé au démarrage et pas à leur première image (à-coup mesuré : 23 à 61 ms
+   * à la première image du couchant, tools/sunset-spike.mjs). Le résultat est jeté : la passe le refait au besoin.
+   */
+  warmUp() {
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    this.rays.uniforms.tAir.value = this.glowS.textures[1];
+    this.rays.render(r, this.raysRT);
+    r.setRenderTarget(prev);
   }
 
   render(scene, camera) {
@@ -516,6 +530,7 @@ export class AsciiRenderer {
         this.rays.uniforms.tAir.value = this.glowS.textures[1];
         this.rays.uniforms.uAspect.value = camera.aspect;
         this.rays.render(r, this.raysRT);
+        this.raysRuns = (this.raysRuns || 0) + 1; // tests : la passe a-t-elle déjà tourné ?
         c.uRayColor.value.copy(this.rayColor);
       }
     }

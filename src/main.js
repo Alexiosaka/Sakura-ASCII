@@ -569,5 +569,7 @@ window.__sakura = {
     /** diagnostic de la stabilisation : { denoise, hyst, hystK, famKeep, flowerKeep, varKeep, lineHystK, contourHyst } ; null = départ */
     stab: (v) => ascii.setStab(v),
     arbre: (on) => { tree.group ? (tree.group.visible = on) : null; },
+    /** nombre d'images où la passe des rayons a tourné (0 = jamais : son programme n'a pas encore servi) */
+    get raysRuns() { return ascii.raysRuns || 0; },
   },
 };

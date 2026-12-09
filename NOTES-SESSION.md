@@ -4,7 +4,23 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
 Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
-## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe — à lire en premier
+## Session 6 (9 décembre 2026) : style « koi » (formes par famille, fond doux) — à lire en premier
+
+Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-1cf2-contexte-projet-composed-moler.md`.
+Références : `Référence/images-videos-2/` (koi-*, village-*, cascade-* : idées seulement, rien de copié).
+Articles lus pour les idées : rendu ASCII par la forme (vecteurs de forme, contraste directionnel) ; trame de
+points à rayon variable (rayon ∝ √couverture, voisines 3 × 3, anticrénelage `fwidth`).
+
+### Étape 0 : pic de 83 ms au couchant (fait)
+- Cause mesurée (`node tools/sunset-spike.mjs --runs 3`, 1080p, page neuve, sur secteur) : la pire image est
+  **exactement** la première où la passe des rayons tourne (61 / 23 / 23 ms ; les passages 2 et 3 profitent du
+  cache de shaders du navigateur). Son programme n'était compilé qu'à ce moment. L'entrée dans la nuit : rien.
+- Correctif : `AsciiRenderer.warmUp()` (appelé à chaque allocation des cibles) rend la passe des rayons une fois.
+  Après : première image du couchant 16,6 / 17,9 / 16,6 ms. Restent des images isolées de 26 à 29 ms vers le
+  jour 0,75, sans lien avec une première activation (2 passages sur 3).
+- Accès de test : `__sakura.debug.raysRuns`.
+
+## Session 5 (8 décembre 2026) : texture qui glisse, ciel sans découpe
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-e988-contexte-projet-linear-dawn.md`.
 Retours utilisateur (`shots/retours-utilisateur/`) : (1) « vitre de douche » : en rotation, la plaine, des plaques de
