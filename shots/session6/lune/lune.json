@@ -1,0 +1,13 @@
+{
+ "name": "lune",
+ "sets": {},
+ "grid": {
+  "cols": 320,
+  "rows": 100
+ },
+ "shots": [
+  "lune-nuit.png"
+ ],
+ "errors": [],
+ "configMessages": ""
+}

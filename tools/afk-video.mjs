@@ -2,6 +2,7 @@
 // La rotation tourne en temps réel (10 °/s, comme pour l'utilisateur) ; l'enregistrement couvre toute la page,
 // puis seules les 5 s à pleine vitesse sont gardées (ffmpeg fourni avec Playwright, VP9 de haute qualité).
 //   node tools/afk-video.mjs <html> <sortie.webm> [--set 'k=v,…'] [--day 0.25] [--seconds 5]
+//        [--fixed n --speed s]   d'abord n s à caméra fixe, cycle jour/nuit en marche × s (la lune avance), puis la rotation
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,13 +44,24 @@ await page.evaluate((d) => {
   __sakura.petalsEnabled = false; __sakura.petals.clear(); __sakura.autoQuality = false;
 }, +opt('--day', '0.25'));
 await page.waitForTimeout(3000);
-await page.evaluate(() => { __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
-await page.waitForTimeout(3500); // montée en vitesse
+const fixed = +opt('--fixed', '0');
+let tStart;
+if (fixed > 0) {
+  // caméra fixe, cycle en marche (accéléré) : la lune avance dans le ciel
+  await page.evaluate((s) => { __sakura.cycles.speed = s; __sakura.cycles.paused = false; }, +opt('--speed', '8'));
+  tStart = Date.now();
+  await page.waitForTimeout(fixed * 1000);
+  await page.evaluate(() => { __sakura.cycles.paused = true; __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
+} else {
+  await page.evaluate(() => { __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
+  await page.waitForTimeout(3500); // montée en vitesse
+  tStart = Date.now();
+}
 const f0 = await page.evaluate(() => __sakura.stats.frames);
-const tStart = Date.now();
 await page.waitForTimeout(seconds * 1000);
 const f1 = await page.evaluate(() => __sakura.stats.frames);
 const fps = (f1 - f0) / seconds;
+const total = fixed + seconds;
 const tClose = Date.now();
 await page.close();
 const raw = await page.video().path();
@@ -62,6 +74,6 @@ const m = info.match(/Duration: (\d+):(\d+):([\d.]+)/);
 const dur = m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0;
 const start = Math.max(0, dur - (tClose - tStart) / 1000);
 // seules les secondes à pleine vitesse ; VP9 à qualité constante élevée (les ronds fins restent nets)
-execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-ss', start.toFixed(2), '-i', raw, '-t', String(seconds), '-an',
+execFileSync(ffmpeg, ['-y', '-loglevel', 'error', '-ss', start.toFixed(2), '-i', raw, '-t', String(total), '-an',
   '-c:v', 'libvpx-vp9', '-crf', '12', '-b:v', '0', '-deadline', 'good', '-cpu-used', '2', out]);
 console.log(JSON.stringify({ out, rawSeconds: dur, start: +start.toFixed(2), appFps: +fps.toFixed(1), bytes: fs.statSync(out).size }));

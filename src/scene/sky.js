@@ -97,14 +97,10 @@ void main() {
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 w = uMoonPos + (right * position.x + up * position.y) * uMoonR;
-  // le disque entier est calé sur la grille (son centre au centre d'une case) : quand la caméra tourne,
-  // la lune glisse de case en case avec exactement le même dessin (aucun glyphe ne fourmille)
-  mat4 vp = projectionMatrix * viewMatrix;
-  vec4 c = vp * vec4(uMoonPos, 1.0);
-  vec4 cs = snapToCell(c);
-  vec2 shift = cs.xy / cs.w - c.xy / c.w;
-  gl_Position = vp * vec4(w, 1.0);
-  gl_Position.xy += shift * gl_Position.w;
+  // session 6 : la lune n'est plus calée sur la grille (elle avançait par sauts d'une case entière, très visibles
+  // pour un disque) ; elle glisse au pixel près : son disque doux et son halo sont dessinés dans la passe du ciel,
+  // ses ronds (rayon continu, zone morte) par-dessus. Les étoiles et les lucioles, elles, restent calées.
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
 const MOON_FRAG = /* glsl */ `
 ${NOISE_GLSL}
@@ -163,6 +159,10 @@ uniform vec2 uGlare;     // éblouissement : jour, couchant
 uniform float uCloudPix; // nuages en pixels (option ; 0 quand ils sont en caractères)
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
+uniform vec3 uMoonPos;   // lune : centre (monde), rayon, visibilité, couleur du disque doux et du halo
+uniform float uMoonR;
+uniform float uMoonVis;
+uniform vec3 uMoonGlow;
 // lumière du soleil bas (cœur et halos), sortie à part par la passe ciel
 vec3 skyLight = vec3(0.0);
 vec3 skyCompress(vec3 col) {
@@ -208,6 +208,18 @@ vec4 skyColor(vec3 dir) {
   float halo2 = exp(-ang / 0.3);
   vec3 lit = col + uSunCore * (0.9 * core + 0.75 * halo + 0.22 * halo2) * smoothstep(-0.04, 0.005, el);
   glare = max(glare, uGlare.y * min(1.0, core + 0.6 * halo + 0.45 * halo2));
+
+  // lune : disque doux (sa sous-couche, sous ses ronds) et halo, au pixel près : elle glisse sans saut
+  if (uMoonVis > 0.001) {
+    vec3 md = uMoonPos - uCamPos;
+    float mdist = length(md);
+    float x = acos(clamp(dot(dir, md / mdist), -1.0, 1.0)) / atan(uMoonR / mdist); // distance au centre, en rayons
+    float disc = 1.0 - smoothstep(0.85, 1.05, x);
+    float mhalo = exp(-max(x - 1.0, 0.0) * 1.4) * (1.0 - disc);
+    vec3 mc = uMoonGlow * uMoonVis * (0.22 * disc + 0.12 * mhalo);
+    col += mc;
+    lit += mc;
+  }
 
   // option : nuages fins en pixels (par défaut ils sont en caractères, dans la scène)
   if (uCloudPix > 0.0) {
@@ -396,6 +408,7 @@ export function createSky(U, cfg) {
     uSkyLow: { value: new THREE.Vector3() }, uSkyMid: { value: new THREE.Vector3() }, uSkyHigh: { value: new THREE.Vector3() },
     uGlare: { value: new THREE.Vector2() },
     uCloudPix: { value: 0 }, uCloudLit: { value: cloudLit.clone() }, uCloudShade: { value: hex(C.cloud) },
+    uMoonPos: local.uMoonPos, uMoonR: local.uMoonR, uMoonVis: local.uMoonVis, uMoonGlow: { value: hex(C.moon) },
   };
 
   /** Poids des quatre moments de la journée (somme 1). */

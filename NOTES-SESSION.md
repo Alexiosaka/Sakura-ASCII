@@ -111,6 +111,18 @@ Corrections :
   Partout ailleurs ce surplus délavait la couronne (essayé : saumon clair au couchant, rose vif de jour).
 - **Masque du soleil** serré : `tAirC` (« air » par case, bilinéaire) au lieu du halo flouté.
 - Crochet `debug.arbre` réparé (il visait un `tree.group` inexistant) ; `debug.petales`, `debug.grille`.
+### Lune qui glisse (après accord) : fait
+Cause vérifiée : `MOON_VERT` calait tout le disque au centre d'une case (`snapToCell`) : la lune avançait par sauts
+d'une case. Correctif : plus de calage pour la lune (étoiles et lucioles gardent le leur) ; disque doux et halo
+dessinés au pixel près dans la passe du ciel (`SKY_GLSL` : `uMoonPos`, `uMoonR`, `uMoonVis`, `uMoonGlow`, partagés
+avec la scène) ; ses ronds par-dessus au rayon continu (`sdfMoon`, famille 3, même zone morte que les fleurs).
+Mesure à pas fixe (`tools/moon-track.mjs`, caméra fixe, cycle × 8, barycentre de la luminosité par image) : part du
+déplacement faite par sauts > 1,5 px **56 % → 3 %**, plus grand pas 4,1 → 1,5 px. Vidéos de nuit (5 s fixe, cycle × 8,
+puis 5 s de rotation) : `shots/session6/lune/nuit-lune-avant.webm`, `nuit-lune-apres.webm` (l'enregistreur capture
+à 25 i/s, irrégulièrement : la vidéo exagère les à-coups des deux). Caméra fixe : 0 case qui clignote, 0 / 2150 cases
+de ciel vide changées (étoiles stables). Rotation de nuit : famille « ciel » 6,6 → 8,3 (la lune glisse au lieu de
+sauter), total 7,29 → 7,85, bois 5,6 → 11,6 (règle du « derrière » : à reprendre).
+
 **Mesure** `verify.mjs contours [--dump]` : scène figée avec pétales en vol, captures Playwright (la copie du canvas
 WebGL était vide), avec / sans arbre ni pétales ; bande de 2 cases autour de la couronne et des pétales (cases de bord
 comprises, cœur de couronne exclu), fond = ciel ou lointain (≥ 40 m) ; critère p99 de (fond − image) ≤ 3 niveaux.
