@@ -198,14 +198,14 @@ export class AsciiRenderer {
       uByShape: { value: O.shapes.byShape ? 1 : 0 }, tShapeTab: { value: null },
       uShapeContrast: { value: O.shapeContrast }, uShapeKeep: { value: O.shapeKeep },
       uDotBand: { value: O.shapes.sdfDots ? O.dotBand : 0 },
-      uBehind: { value: 1 }, uBehindCov: { value: 0 }, uOccCov: { value: O.occlusion ?? 0.5 }, uFamLum: { value: new Array(CATS).fill(0.5) },
+      uBehind: { value: 1 }, uBehindCov: { value: 0 }, uOccCov: { value: O.occlusion ?? 0.5 }, uFineRowsS: { value: O.shapes.fineRows ?? 0 }, uFamLum: { value: new Array(CATS).fill(0.5) },
       uTint: palette.uTint, uTintAmt: palette.uTintAmt,
       ...this.depthUniforms,
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
       tState: { value: null }, tState2: { value: null }, tAux: { value: null },
       uGlowW: { value: O.glowWeight.slice() }, uFlashGlow: { value: O.flashGlow }, uPetalGlowBoost: { value: 0 }, ...palette,
-      tCellCat: { value: null }, uOccCov: { value: O.occlusion ?? 0.5 },
+      tCellCat: { value: null }, uOccCov: { value: O.occlusion ?? 0.5 }, uFineRows: { value: O.shapes.fineRows ?? 0 },
     });
     this.glowH = new Pass(GLOW_H_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
     this.glowV = new Pass(GLOW_V_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });

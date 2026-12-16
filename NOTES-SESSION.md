@@ -4,6 +4,21 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
 Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
+## Session 7 ter (16 décembre 2026) : grappes irrégulières — à lire en premier
+
+- **Grappes** (`blossoms.js`) : en bout de rameau, 2 ou 3 bouquets décalés (rayon 0,05-0,2 m) au lieu d'une boule
+  autour de la pointe ; fleurs un peu plus petites (0,045-0,095 m) ; regroupement pour le modelé `CLUMP_R` 0,3 → 0,2 ;
+  normale de modelé = fleur 40 % + grappe 40 % + couronne 20 % (la grappe seule faisait des boules lisses, « barbe à
+  papa »). **Essayé et retiré** : × 1,5 fleurs (p95 33 ms au couchant en 1080p ; même nombre de fleurs qu'avant :
+  16,8 ms partout). Planches : `shots/session7/grappes/planche-grappes.png`, `zoom-grappes.png`.
+- **Trame fine et stabilité** : le palier des fleurs et le contour de la couronne ne sont plus dessinés en trame fine,
+  mais ils restaient dans l'état et y basculaient au vent (une case `·`/`∙` puis une case de contour clignotaient à
+  chaque passage, de jour). En trame fine (`uFineRowsS`) : palier figé à « présent », pas de mode contour ; le halo des
+  fleurs suit leur couverture, plus leur palier. `stability` : 0 case qui clignote (2 passages après correctif).
+- La perf est revenue à 60 i/s sur la machine (16,7 ms de médiane ; le plafond à 18,3 ms de l'après-midi a disparu).
+- Batterie complète avant correctif de clignotement : `shots/session7/mesures-grappes.txt` (occlusion : 1 à 2 cases
+  intérieures sur ~600 changent sans relief dans 5 vues sur 18 : couronne plus ajourée).
+
 ## Session 7 bis (16 décembre 2026) : l'arbre au centre — corps opaque et trame fine — à lire en premier
 
 Retour de l'utilisateur sur la session 7 : « on voit toujours à travers, c'est pire, le masque est bof » ; puis, sur

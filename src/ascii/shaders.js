@@ -213,6 +213,7 @@ uniform float uDotBand;               // ronds au rayon continu : l'intensité a
 uniform float uBehind;                // 1 : une famille de devant trop faible pour dessiner sa forme laisse la case à celle de derrière
 uniform float uBehindCov;             // bord : la famille de derrière peut prendre une case couverte en dessous de cette part
 uniform float uOccCov;                // z-buffer (session 7) : couronne + bois au-delà de cette part de la case → rien de derrière
+uniform float uFineRowsS;             // trame fine des fleurs : leur palier n'est plus dessiné (seulement présent / absent)
 uniform float uFamLum[${CATS}];       // luminosité de la couleur de chaque famille (milieu de ses deux teintes)
 uniform vec3 uTint;                   // teinte de l'éclairage (comme la palette) et part prise par chaque famille
 uniform float uTintAmt[${CATS}];
@@ -393,6 +394,9 @@ void main() {
     if (fb >= 0) { cat = fb; lvl = lbB; I = IbB; famW = fbW; prevSame = keepBB; }
   }
 
+  // trame fine (session 7 bis) : la taille et l'éclat des ronds des fleurs viennent directement des fleurs ; leur palier
+  // ne sert plus qu'à dire « présent » : figé au premier palier, il n'hésite plus entre deux au vent
+  if (uFineRowsS > 0.5 && cat == 0 && lvl > 0) lvl = 1;
   // variante du palier : tirée du motif ancré dans la scène (elle glisse avec elle), avec hystérésis
   int row = cat * ${MAX_LEVELS} + lvl;
   float nv = texelFetch(tRamp, ivec2(0, row), 0).g;
@@ -430,7 +434,8 @@ void main() {
   // contour de la couronne : case à moitié couverte de fleurs, au bord extérieur
   float hc = wasContour ? uContourHyst : 0.0;
   // seulement sur la silhouette extérieure (case en partie vide : ciel), jamais dans les creux entre grappes
-  if (cat == 0 && glyph < 0.0 && uContour[0] >= 0.0 && c.x > 0.12 - hc && c.x < 0.8 + hc && d.a < 0.8 + hc && lvl > 0) {
+  // (trame fine : pas de contour, il n'est plus dessiné : sa bascule de secteur au vent restait dans l'état)
+  if (uFineRowsS < 0.5 && cat == 0 && glyph < 0.0 && uContour[0] >= 0.0 && c.x > 0.12 - hc && c.x < 0.8 + hc && d.a < 0.8 + hc && lvl > 0) {
     vec2 mm = m.xy / max(c.x, 1e-3);
     if (length(mm) > 0.1 - 0.5 * hc) {
       vec2 n = -normalize(mm);                     // normale sortante (vers le vide)
@@ -683,6 +688,7 @@ uniform float uFlashGlow;
 uniform float uPetalGlowBoost; // pétales dans la lumière (couchant) : halo renforcé
 uniform sampler2D tCellCat;    // couverture brute des familles 0–3 par case
 uniform float uOccCov;         // z-buffer : seuil de couverture de la couronne + du bois
+uniform float uFineRows;       // trame fine des fleurs : leur palier n'est plus dessiné, leur halo suit la couverture
 ${PALETTE_GLSL}
 layout(location = 0) out highp vec4 oColor;
 layout(location = 1) out highp vec4 oAir;
@@ -694,7 +700,11 @@ void main() {
   vec4 aux = texelFetch(tAux, c, 0);
   int cat = int(st.y + 0.5);
   vec3 s = vec3(0.0);
-  if (st.x > 0.5 || st.w >= 99.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat];
+  // (trame fine : le halo des fleurs ne dépend plus de leur palier, qui n'est plus dessiné ; sinon il s'allumait et
+  // s'éteignait avec lui, d'une image à l'autre)
+  float on = st.x > 0.5 || st.w >= 99.0 ? 1.0 : 0.0;
+  if (uFineRows > 0.5 && cat == 0) on = smoothstep(0.1, 0.4, aux.y);
+  if (on > 0.0) s = cellColor(cat, aux.x, st.z, aux.w) * st.z * uGlowW[cat] * on;
   if (isPetal(st.w)) s += petalColor(aux.x, petalI(st.w), petalLying(st.w)) * 0.6 * uGlowW[0] * (1.0 + uPetalGlowBoost);
   // éclat bref (éclosion au clic) : un halo rose qui s'ajoute puis s'éteint
   s += mix(uCatA[0], uCatB[0], 0.3) * aux.z * uFlashGlow;

@@ -26,6 +26,7 @@ in float aT0; // instant d'éclosion au clic (très négatif pour les fleurs d'o
 in vec4 aCC;  // centre de la grappe (repos), rayon de la grappe
 out vec3 vN;
 out vec3 vC;
+out vec3 vNf;
 out vec3 vW;
 out vec3 vRest;
 out float vCov;
@@ -52,6 +53,7 @@ void main() {
   // position au repos (sans vent) : le motif reste collé à la fleur quand elle bouge
   vRest = aAnchor + aOff + normal * rr;
   vN = normalize(aCN);
+  vNf = normal; // normale de la fleur elle-même (session 7 bis : modelé à l'échelle des fleurs)
   // direction depuis le centre de la grappe (au repos) + un soupçon de la normale du pompon
   vec3 rel = (aAnchor + aOff) - aCC.xyz;
   vC = normalize(rel / max(aCC.w, 0.05) + normal * 0.25 + aCN * 0.15);
@@ -68,6 +70,7 @@ ${NOISE_GLSL}
 in vec3 vRest;
 in vec3 vN;
 in vec3 vC;
+in vec3 vNf;
 in vec3 vW;
 in float vCov;
 in float vTone;
@@ -76,15 +79,16 @@ in float vFlash;
 void main() {
   if (vCov <= 0.0) discard;
   vec3 V = normalize(cameraPosition - vW);
-  // normale de grappe, adoucie par la forme d'ensemble de la couronne
-  vec3 n = normalize(vC * 0.7 + vN * 0.3);
+  // normale : la fleur elle-même, sa grappe et la forme d'ensemble de la couronne (session 7 bis : la grappe seule
+  // modelait chaque grappe en boule lisse, « barbe à papa » ; la part de la fleur donne un relief de fleurs)
+  vec3 n = normalize(vNf * 0.4 + vC * 0.4 + vN * 0.2);
   float wrap = dot(n, uLightDir) * 0.5 + 0.5;
   // la nuit, les fleurs baissent moins que le bois : le rose reste l'élément le plus lumineux
   float keyN = clamp(uKey / 0.76, 0.0, 1.2);
   float I = (0.32 + 0.7 * pow(max(wrap, 0.0), 1.3)) * mix(0.6, 1.0, keyN) + fillRim(n, V, 0.16, 0.06, 0.34);
   // pourtour de la grappe : plus léger, il la détache de ses voisines
   float facing = dot(normalize(vC), V);
-  I *= mix(0.4, 1.0, smoothstep(-0.2, 0.55, facing));
+  I *= mix(0.55, 1.0, smoothstep(-0.2, 0.55, facing));
   // transmission : quand la lumière vient de derrière (contre-jour), les pétales s'éclairent par
   // transparence, surtout au pourtour des grappes (au couchant, le liseré doré de la couronne)
   float trans = pow(max(dot(-V, uLightDir), 0.0), 2.0) * mix(1.0, 0.45, smoothstep(0.0, 0.8, facing));
@@ -144,18 +148,28 @@ export function layoutBlossoms(tree, density, seed) {
     else if (n.r < 0.016) k = rng.next() < 0.35 ? rng.range(0.5, 1.6) * density : 0;
     else k = rng.next() < 0.12 ? density : 0;
     k = Math.floor(k + rng.next());
+    // session 7 bis : en bout de rameau, 2 ou 3 bouquets décalés (pas une boule autour de la pointe), fleurs un peu
+    // plus petites : la grappe devient irrégulière, ajourée, et on lit des fleurs (autant de fleurs qu'avant : × 1,5
+    // faisait tomber le couchant à 30 i/s en 1080p sur l'UHD 630)
+    const bunches = leaf ? 2 + (rng.next() < 0.5 ? 1 : 0) : 1;
+    const centers = [];
+    for (let b = 0; b < bunches; b++) {
+      const u = rng.unit(), d = leaf ? rng.range(0.05, 0.2) : 0.03;
+      centers.push([u[0] * d, u[1] * d * 0.6 - 0.02 * b, u[2] * d]);
+    }
     for (let j = 0; j < k; j++) {
+      const c = centers[j % bunches];
       const u = rng.unit();
-      const rad = rng.range(0.02, leaf ? 0.2 : 0.1);
-      const off = [u[0] * rad, u[1] * rad * 0.8 + 0.02, u[2] * rad];
-      push(i, off, rng.range(0.055, 0.11), Math.pow(rng.next(), 2.5) * 0.7);
+      const rad = rng.range(0.015, leaf ? 0.075 : 0.06);
+      const off = [c[0] + u[0] * rad, c[1] + u[1] * rad * 0.7 + 0.02, c[2] + u[2] * rad];
+      push(i, off, rng.range(0.045, 0.095), Math.pow(rng.next(), 2.5) * 0.7);
     }
   }
   clump(out, nodes);
   return out;
 }
 
-const CLUMP_R = 0.3;
+const CLUMP_R = 0.2; // (0,3 avant la session 7 bis : grandes boules lisses)
 /** Regroupe les pompons en grappes (boules d'environ CLUMP_R) : centre et rayon de chaque grappe. */
 function clump(list, nodes) {
   const cell = CLUMP_R, grid = new Map();
