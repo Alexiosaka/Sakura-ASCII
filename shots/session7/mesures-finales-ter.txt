@@ -1,0 +1,591 @@
+===== npm test (7 s, code 0)
+
+> test
+> node tests/determinism.mjs && node tests/crown.mjs && node tests/sky-cycle.mjs
+
+sakura   ba13cc0d  nœuds=2351 pointes=455 chaînes=455 lobes=7 r_tronc=0.345 l×p×h=5.3×5.9×4.9 m  37 ms
+k3f9a2   1ba5d6ad  nœuds=1768 pointes=338 chaînes=338 lobes=6 r_tronc=0.280 l×p×h=4.8×6.0×5.1 m  21 ms
+42       e3d5d2f0  nœuds=1973 pointes=370 chaînes=370 lobes=7 r_tronc=0.310 l×p×h=6.2×5.5×4.6 m  22 ms
+hanami   a05f4508  nœuds=1824 pointes=356 chaînes=356 lobes=6 r_tronc=0.314 l×p×h=6.3×3.5×4.9 m  20 ms
+yoshino  b0144bd0  nœuds=2128 pointes=408 chaînes=408 lobes=7 r_tronc=0.308 l×p×h=6.1×5.8×5.6 m  14 ms
+OK : déterminisme vérifié
+OK : 300 couronnes d'un seul tenant (245 ont reçu un lobe de liaison, max 12 lobes)
+cycle échantillonné : 10003 pas de 0.0001 (1 → 0 compris), 6 directions de ciel
+aucun saut recherché par redécoupe ; pente max par unité de jour : poids 35.6, ciel 31.6, lumière 51.1, direction 33.4 rad (toutes ≤ 100)
+matin : minuit au jour 0.7700, midi au jour 0.2700 ; phases dominantes : night → dawn → day
+OK : cycle continu, matin nuit → aube → jour sans retour
+
+===== slide --runs 3 (157 s, code 1)
+  jour (passage 1/3) : 170 images, 16.9 i/s pendant la mesure
+OK    glissement jour proche : S ≥ 0.3 — S 0.549 (décalée 0.75 / non décalée 0.202), 33496 cases informatives (34.5 %), renouvellement 0.986
+OK    glissement jour sol : S ≥ 0.3 — S 0.443 (décalée 0.712 / non décalée 0.269), 29078 cases informatives (15.7 %), renouvellement 0.999
+OK    glissement jour plaine : S ≥ 0.3 — S 0.541 (décalée 0.741 / non décalée 0.199), 66490 cases informatives (32.4 %), renouvellement 0.979
+OK    glissement jour lointain : S ≥ 0.3 — S 0.705 (décalée 0.802 / non décalée 0.098), 134822 cases informatives (55.5 %), renouvellement 0.977
+     couronne : S 0.6 (décalée 0.8 / non décalée 0.2), 10 cases informatives (7.1 %), renouvellement 0.8 (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.167 (décalée 0.503 / non décalée 0.336), 40530 cases informatives (51.3 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.189 (décalée 0.554 / non décalée 0.365), 53988 cases informatives (40.5 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S 0.022 (décalée 0.382 / non décalée 0.359), 22479 cases informatives (46.8 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.275 (décalée 0.377 / non décalée 0.102), 39832 cases informatives (84.9 %), déplacement attendu médian 81 cases
+     couronne à 120 images (information) : S 0.72 (décalée 0.837 / non décalée 0.117), 6691 cases informatives (16.6 %), déplacement attendu médian 9 cases
+OK    glissement jour tronc à 120 images : S ≥ 0.3 — S 0.483 (décalée 0.518 / non décalée 0.035), 3087 cases informatives (67.8 %), déplacement attendu médian 4 cases
+ÉCHEC allers-retours jour sur trajectoire ≤ 6 — 7.17 {"fleurs":4.04,"bois":10.25,"herbe":8.13,"roche":6.7,"tapis":0,"plaine":7.81,"brume":20.25,"nuages":0}
+     fourmillement : trajectoire 3×3 (critère) 7.17 | trajectoire stricte 331.96 {"fleurs":14.19,"bois":30.54,"herbe":230.27,"roche":593.64,"tapis":2.37,"plaine":878.62,"brume":318.92,"nuages":1086.72} | stricte centrée 11.22 {"fleurs":4.42,"bois":21.55,"herbe":16.56,"roche":0.42,"tapis":2.61,"plaine":null,"brume":null,"nuages":0} (22.3 % des points) | case d'écran 79.59
+OK    allers-retours jour : tapis ≤ 8 — 0 (237 cases)
+ÉCHEC allers-retours jour : roche ≤ 5 — 6.7 (3865 cases)
+ÉCHEC allers-retours jour : herbe ≤ 8 — 8.13 (9659 cases)
+     sur trajectoire, par bande de profondeur : {"proche":21.71,"sol":2.82,"plaine":5.61,"lointain":7.49,"couronne":4.03,"tronc":10.25}
+     pour information, le long du contenu suivi par le rendu : 23.34 {"fleurs":1.21,"bois":18.82,"herbe":41.93,"roche":3.27,"tapis":0,"plaine":2.55,"brume":13.29,"nuages":0} ; 81.6 % des cases suivies
+     pour information, case d'écran par case d'écran : 79.59 par seconde simulée {"fleurs":5.32,"bois":28.12,"herbe":34.76,"roche":156.16,"tapis":2.37,"plaine":278.93,"brume":327.85,"nuages":841.55} (22.47 par seconde réelle, comme en session 4)
+OK    traînée jour : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 2.93 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 0.5
+  jour (passage 2/3) : 200 images, 19.9 i/s pendant la mesure
+OK    glissement jour proche : S ≥ 0.3 — S 0.573 (décalée 0.75 / non décalée 0.177), 22843 cases informatives (19.8 %), renouvellement 0.968
+OK    glissement jour sol : S ≥ 0.3 — S 0.41 (décalée 0.697 / non décalée 0.286), 39382 cases informatives (18.2 %), renouvellement 0.991
+OK    glissement jour plaine : S ≥ 0.3 — S 0.475 (décalée 0.701 / non décalée 0.226), 79580 cases informatives (36.5 %), renouvellement 0.963
+OK    glissement jour lointain : S ≥ 0.3 — S 0.716 (décalée 0.813 / non décalée 0.098), 161907 cases informatives (53.1 %), renouvellement 0.979
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.127 (décalée 0.48 / non décalée 0.352), 49011 cases informatives (39 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.133 (décalée 0.528 / non décalée 0.395), 76298 cases informatives (36.3 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.119 (décalée 0.289 / non décalée 0.408), 39152 cases informatives (61.3 %), déplacement attendu médian 61 cases
+     lointain à 120 images (information) : S 0.346 (décalée 0.439 / non décalée 0.093), 78089 cases informatives (90.8 %), déplacement attendu médian 81 cases
+     couronne à 120 images (information) : S 0.628 (décalée 0.793 / non décalée 0.164), 10541 cases informatives (15.3 %), déplacement attendu médian 8 cases
+ÉCHEC glissement jour tronc à 120 images : S ≥ 0.3 — S 0.274 (décalée 0.426 / non décalée 0.151), 5746 cases informatives (58.5 %), déplacement attendu médian 2 cases
+OK    allers-retours jour sur trajectoire ≤ 6 — 4.94 {"fleurs":1.6,"bois":5,"herbe":4.54,"roche":7.03,"tapis":0.29,"plaine":8.4,"brume":42.69}
+     fourmillement : trajectoire 3×3 (critère) 4.94 | trajectoire stricte 313.84 {"fleurs":4.79,"bois":13.47,"herbe":194.92,"roche":651.12,"tapis":2.52,"plaine":932.03,"brume":390.07} | stricte centrée 7.96 {"fleurs":4.48,"bois":12.7,"herbe":10.4,"roche":6.2,"tapis":2.15,"plaine":null,"brume":null} (25.4 % des points) | case d'écran 72.49
+OK    allers-retours jour : tapis ≤ 8 — 0.29 (256 cases)
+ÉCHEC allers-retours jour : roche ≤ 5 — 7.03 (4120 cases)
+OK    allers-retours jour : herbe ≤ 8 — 4.54 (11195 cases)
+     sur trajectoire, par bande de profondeur : {"proche":6.99,"sol":2.59,"plaine":7.62,"lointain":7.34,"couronne":1.6,"tronc":5}
+     pour information, le long du contenu suivi par le rendu : 22.99 {"fleurs":0.94,"bois":6.58,"herbe":39.88,"roche":2.55,"tapis":0.1,"plaine":3.75,"brume":11.24} ; 80.8 % des cases suivies
+     pour information, case d'écran par case d'écran : 72.49 par seconde simulée {"fleurs":3.98,"bois":13.47,"herbe":28.35,"roche":162.89,"tapis":2.52,"plaine":289.36,"brume":211.22} (24.1 par seconde réelle, comme en session 4)
+OK    traînée jour : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 2.89 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 0.32
+  jour (passage 3/3) : 208 images, 20.7 i/s pendant la mesure
+OK    glissement jour proche : S ≥ 0.3 — S 0.479 (décalée 0.718 / non décalée 0.239), 28543 cases informatives (23.9 %), renouvellement 0.963
+OK    glissement jour sol : S ≥ 0.3 — S 0.471 (décalée 0.729 / non décalée 0.258), 46979 cases informatives (21 %), renouvellement 1.042
+OK    glissement jour plaine : S ≥ 0.3 — S 0.523 (décalée 0.733 / non décalée 0.21), 87757 cases informatives (34 %), renouvellement 0.983
+OK    glissement jour lointain : S ≥ 0.3 — S 0.683 (décalée 0.797 / non décalée 0.114), 158595 cases informatives (50.3 %), renouvellement 0.967
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.223 (décalée 0.541 / non décalée 0.318), 55575 cases informatives (39.8 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.157 (décalée 0.538 / non décalée 0.381), 85207 cases informatives (37.3 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.083 (décalée 0.343 / non décalée 0.426), 42708 cases informatives (50.8 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.229 (décalée 0.396 / non décalée 0.167), 82924 cases informatives (88.6 %), déplacement attendu médian 83 cases
+     couronne à 120 images (information) : S 0.703 (décalée 0.835 / non décalée 0.132), 13330 cases informatives (16.9 %), déplacement attendu médian 12 cases
+OK    glissement jour tronc à 120 images : S ≥ 0.3 — S 0.366 (décalée 0.446 / non décalée 0.08), 6115 cases informatives (63.6 %), déplacement attendu médian 7 cases
+OK    allers-retours jour sur trajectoire ≤ 6 — 4.66 {"fleurs":7.09,"bois":9.65,"herbe":2.83,"roche":5.56,"tapis":0.26,"plaine":9.99,"brume":19.59}
+     fourmillement : trajectoire 3×3 (critère) 4.66 | trajectoire stricte 287.73 {"fleurs":26.45,"bois":33.36,"herbe":150.13,"roche":531.26,"tapis":16.97,"plaine":1090.99,"brume":574.46} | stricte centrée 9.64 {"fleurs":6.96,"bois":13.76,"herbe":11.2,"roche":2.37,"tapis":2.04,"plaine":null,"brume":null} (22.5 % des points) | case d'écran 83.39
+OK    allers-retours jour : tapis ≤ 8 — 0.26 (188 cases)
+ÉCHEC allers-retours jour : roche ≤ 5 — 5.56 (4175 cases)
+OK    allers-retours jour : herbe ≤ 8 — 2.83 (11276 cases)
+     sur trajectoire, par bande de profondeur : {"proche":2.68,"sol":2.42,"plaine":6.79,"lointain":6.65,"couronne":7.07,"tronc":9.65}
+     pour information, le long du contenu suivi par le rendu : 19.11 {"fleurs":1.66,"bois":13.1,"herbe":32.1,"roche":2.87,"tapis":2.66,"plaine":3.62,"brume":66.5} ; 81.3 % des cases suivies
+     pour information, case d'écran par case d'écran : 83.39 par seconde simulée {"fleurs":7.55,"bois":17.73,"herbe":28.13,"roche":178.85,"tapis":6.27,"plaine":354.97,"brume":183.33} (28.83 par seconde réelle, comme en session 4)
+OK    traînée jour : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 2.69 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 0.46
+  jour : 3 passages, pire / moyenne
+     trajectoire 3×3 : pire 7.17, moyenne 5.59 (7.17 ; 4.94 ; 4.66)
+     trajectoire stricte : pire 331.96, moyenne 311.18 (331.96 ; 313.84 ; 287.73)
+     stricte centrée : pire 11.22, moyenne 9.61 (11.22 ; 7.96 ; 9.64)
+     case d'écran : pire 83.39, moyenne 78.49 (79.59 ; 72.49 ; 83.39)
+     traînée max : pire 0, moyenne 0 (0 ; 0 ; 0)
+     fleurs 3×3 : pire 7.09, moyenne 4.24 (4.04 ; 1.6 ; 7.09)
+     fleurs stricte : pire 26.45, moyenne 15.14 (14.19 ; 4.79 ; 26.45)
+     fleurs stricte centrée : pire 6.96, moyenne 5.29 (4.42 ; 4.48 ; 6.96)
+     fleurs écran : pire 7.55, moyenne 5.62 (5.32 ; 3.98 ; 7.55)
+     bois 3×3 : pire 10.25, moyenne 8.3 (10.25 ; 5 ; 9.65)
+     bois stricte : pire 33.36, moyenne 25.79 (30.54 ; 13.47 ; 33.36)
+     bois stricte centrée : pire 21.55, moyenne 16 (21.55 ; 12.7 ; 13.76)
+     bois écran : pire 28.12, moyenne 19.77 (28.12 ; 13.47 ; 17.73)
+     herbe 3×3 : pire 8.13, moyenne 5.17 (8.13 ; 4.54 ; 2.83)
+     herbe stricte : pire 230.27, moyenne 191.77 (230.27 ; 194.92 ; 150.13)
+     herbe stricte centrée : pire 16.56, moyenne 12.72 (16.56 ; 10.4 ; 11.2)
+     herbe écran : pire 34.76, moyenne 30.41 (34.76 ; 28.35 ; 28.13)
+     roche 3×3 : pire 7.03, moyenne 6.43 (6.7 ; 7.03 ; 5.56)
+     roche stricte : pire 651.12, moyenne 592.01 (593.64 ; 651.12 ; 531.26)
+     roche stricte centrée : pire 6.2, moyenne 3 (0.42 ; 6.2 ; 2.37)
+     roche écran : pire 178.85, moyenne 165.97 (156.16 ; 162.89 ; 178.85)
+     tapis 3×3 : pire 0.29, moyenne 0.18 (0 ; 0.29 ; 0.26)
+     tapis stricte : pire 16.97, moyenne 7.29 (2.37 ; 2.52 ; 16.97)
+     tapis stricte centrée : pire 2.61, moyenne 2.27 (2.61 ; 2.15 ; 2.04)
+     tapis écran : pire 6.27, moyenne 3.72 (2.37 ; 2.52 ; 6.27)
+     plaine 3×3 : pire 9.99, moyenne 8.73 (7.81 ; 8.4 ; 9.99)
+     plaine stricte : pire 1090.99, moyenne 967.21 (878.62 ; 932.03 ; 1090.99)
+     plaine écran : pire 354.97, moyenne 307.75 (278.93 ; 289.36 ; 354.97)
+     glissement proche : pire 0.479, moyenne 0.53 (0.549 ; 0.573 ; 0.479)
+     glissement proche à 120 images : pire 0.127, moyenne 0.17 (0.167 ; 0.127 ; 0.223)
+     glissement sol : pire 0.41, moyenne 0.44 (0.443 ; 0.41 ; 0.471)
+     glissement sol à 120 images : pire 0.133, moyenne 0.16 (0.189 ; 0.133 ; 0.157)
+     glissement plaine : pire 0.475, moyenne 0.51 (0.541 ; 0.475 ; 0.523)
+     glissement plaine à 120 images : pire -0.119, moyenne -0.06 (0.022 ; -0.119 ; -0.083)
+     glissement lointain : pire 0.683, moyenne 0.7 (0.705 ; 0.716 ; 0.683)
+     glissement lointain à 120 images : pire 0.229, moyenne 0.28 (0.275 ; 0.346 ; 0.229)
+     glissement couronne à 120 images : pire 0.628, moyenne 0.68 (0.72 ; 0.628 ; 0.703)
+     glissement tronc à 120 images : pire 0.274, moyenne 0.37 (0.483 ; 0.274 ; 0.366)
+  couchant (passage 1/3) : 207 images, 20.7 i/s pendant la mesure
+OK    glissement couchant proche : S ≥ 0.3 — S 0.558 (décalée 0.757 / non décalée 0.2), 13249 cases informatives (11.2 %), renouvellement 0.962
+OK    glissement couchant sol : S ≥ 0.3 — S 0.521 (décalée 0.756 / non décalée 0.235), 48578 cases informatives (22.1 %), renouvellement 1.031
+OK    glissement couchant plaine : S ≥ 0.3 — S 0.4 (décalée 0.676 / non décalée 0.276), 65987 cases informatives (28.4 %), renouvellement 0.921
+OK    glissement couchant lointain : S ≥ 0.3 — S 0.719 (décalée 0.825 / non décalée 0.106), 142796 cases informatives (47 %), renouvellement 0.966
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.207 (décalée 0.53 / non décalée 0.323), 37498 cases informatives (27.8 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.086 (décalée 0.499 / non décalée 0.413), 91254 cases informatives (41.3 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.196 (décalée 0.315 / non décalée 0.511), 44058 cases informatives (61.3 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.309 (décalée 0.446 / non décalée 0.137), 75440 cases informatives (88.3 %), déplacement attendu médian 82 cases
+     couronne à 120 images (information) : S 0.759 (décalée 0.863 / non décalée 0.105), 17721 cases informatives (23.4 %), déplacement attendu médian 8 cases
+OK    glissement couchant tronc à 120 images : S ≥ 0.3 — S 0.472 (décalée 0.536 / non décalée 0.064), 11778 cases informatives (70.6 %), déplacement attendu médian 6 cases
+OK    allers-retours couchant sur trajectoire ≤ 6 — 3.91 {"fleurs":2.35,"bois":11.4,"herbe":3.42,"roche":3.06,"tapis":0,"plaine":17.63,"nuages":4.54}
+     fourmillement : trajectoire 3×3 (critère) 3.91 | trajectoire stricte 271.69 {"fleurs":6.53,"bois":36.32,"herbe":202.28,"roche":426.18,"tapis":3.19,"plaine":1582.8,"nuages":957.73} | stricte centrée 10.86 {"fleurs":3.81,"bois":31.71,"herbe":12.41,"roche":7.02,"tapis":2.65,"plaine":null,"nuages":7.65} (29.8 % des points) | case d'écran 67.16
+OK    allers-retours couchant : tapis ≤ 8 — 0 (182 cases)
+OK    allers-retours couchant : roche ≤ 5 — 3.06 (4033 cases)
+OK    allers-retours couchant : herbe ≤ 8 — 3.42 (9195 cases)
+     sur trajectoire, par bande de profondeur : {"proche":3.39,"sol":2.47,"plaine":13.14,"lointain":3.52,"couronne":2.35,"tronc":11.41}
+     pour information, le long du contenu suivi par le rendu : 24.35 {"fleurs":0.91,"bois":19.62,"herbe":41.93,"roche":2.83,"tapis":0.13,"plaine":20.92,"nuages":12.37} ; 85.1 % des cases suivies
+     pour information, case d'écran par case d'écran : 67.16 par seconde simulée {"fleurs":6.15,"bois":35.89,"herbe":31.13,"roche":102.47,"tapis":2.92,"plaine":482.53,"nuages":742.53} (23.14 par seconde réelle, comme en session 4)
+OK    traînée couchant : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {"nuages":0.08}
+     bande lointaine : 2.14 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 2.62
+  couchant (passage 2/3) : 211 images, 21.1 i/s pendant la mesure
+OK    glissement couchant proche : S ≥ 0.3 — S 0.575 (décalée 0.768 / non décalée 0.193), 29748 cases informatives (24.6 %), renouvellement 0.992
+OK    glissement couchant sol : S ≥ 0.3 — S 0.486 (décalée 0.739 / non décalée 0.253), 50606 cases informatives (21.8 %), renouvellement 1.022
+OK    glissement couchant plaine : S ≥ 0.3 — S 0.384 (décalée 0.671 / non décalée 0.287), 67826 cases informatives (28 %), renouvellement 0.921
+OK    glissement couchant lointain : S ≥ 0.3 — S 0.724 (décalée 0.827 / non décalée 0.102), 150691 cases informatives (45.9 %), renouvellement 0.971
+     couronne : S 0.687 (décalée 0.842 / non décalée 0.155), 355 cases informatives (11.7 %), renouvellement 0.854 (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.212 (décalée 0.566 / non décalée 0.354), 47113 cases informatives (32.7 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.042 (décalée 0.488 / non décalée 0.446), 88917 cases informatives (36.9 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.23 (décalée 0.326 / non décalée 0.556), 42883 cases informatives (55.5 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.228 (décalée 0.408 / non décalée 0.179), 85390 cases informatives (84.7 %), déplacement attendu médian 82 cases
+     couronne à 120 images (information) : S 0.642 (décalée 0.801 / non décalée 0.158), 10884 cases informatives (14.2 %), déplacement attendu médian 9 cases
+ÉCHEC glissement couchant tronc à 120 images : S ≥ 0.3 — S 0.261 (décalée 0.389 / non décalée 0.128), 5489 cases informatives (56 %), déplacement attendu médian 2 cases
+OK    allers-retours couchant sur trajectoire ≤ 6 — 5.98 {"fleurs":4.26,"bois":7.28,"herbe":7.24,"roche":3.52,"tapis":0.15,"plaine":15.88,"nuages":16.71}
+     fourmillement : trajectoire 3×3 (critère) 5.98 | trajectoire stricte 337.91 {"fleurs":14.22,"bois":24.15,"herbe":286.86,"roche":490.68,"tapis":7.97,"plaine":1676.22,"nuages":1068.76} | stricte centrée 9.27 {"fleurs":5.66,"bois":20.98,"herbe":10.82,"roche":2.13,"tapis":0.49,"plaine":null,"nuages":0} (28.2 % des points) | case d'écran 79.14
+OK    allers-retours couchant : tapis ≤ 8 — 0.15 (160 cases)
+OK    allers-retours couchant : roche ≤ 5 — 3.52 (4155 cases)
+OK    allers-retours couchant : herbe ≤ 8 — 7.24 (7263 cases)
+     sur trajectoire, par bande de profondeur : {"proche":13.48,"sol":2.42,"plaine":9.99,"lointain":4.02,"couronne":4.26,"tronc":7.28}
+     pour information, le long du contenu suivi par le rendu : 18.53 {"fleurs":0.9,"bois":14.41,"herbe":34.98,"roche":2.03,"tapis":0,"plaine":16.96,"nuages":21.9} ; 83.1 % des cases suivies
+     pour information, case d'écran par case d'écran : 79.14 par seconde simulée {"fleurs":5.38,"bois":22.17,"herbe":44.57,"roche":120.53,"tapis":0.6,"plaine":570.24,"nuages":1044.64} (27.8 par seconde réelle, comme en session 4)
+OK    traînée couchant : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {"nuages":0.02}
+     bande lointaine : 2.06 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 1.92
+  couchant (passage 3/3) : 223 images, 22.3 i/s pendant la mesure
+OK    glissement couchant proche : S ≥ 0.3 — S 0.535 (décalée 0.745 / non décalée 0.21), 25606 cases informatives (19.7 %), renouvellement 0.981
+OK    glissement couchant sol : S ≥ 0.3 — S 0.518 (décalée 0.756 / non décalée 0.238), 53490 cases informatives (21.8 %), renouvellement 1.042
+OK    glissement couchant plaine : S ≥ 0.3 — S 0.485 (décalée 0.723 / non décalée 0.237), 87704 cases informatives (31.6 %), renouvellement 0.982
+OK    glissement couchant lointain : S ≥ 0.3 — S 0.711 (décalée 0.818 / non décalée 0.107), 159819 cases informatives (48.5 %), renouvellement 0.963
+     couronne : S 0.118 (décalée 0.559 / non décalée 0.441), 34 cases informatives (3.1 %), renouvellement 0.559 (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.186 (décalée 0.542 / non décalée 0.356), 58604 cases informatives (36 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.07 (décalée 0.506 / non décalée 0.436), 101225 cases informatives (37 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.201 (décalée 0.328 / non décalée 0.529), 53771 cases informatives (54.8 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.172 (décalée 0.392 / non décalée 0.219), 78051 cases informatives (81.4 %), déplacement attendu médian 81 cases
+     couronne à 120 images (information) : S 0.712 (décalée 0.837 / non décalée 0.124), 13368 cases informatives (16.6 %), déplacement attendu médian 7 cases
+OK    glissement couchant tronc à 120 images : S ≥ 0.3 — S 0.413 (décalée 0.466 / non décalée 0.053), 6663 cases informatives (55.4 %), déplacement attendu médian 4 cases
+ÉCHEC allers-retours couchant sur trajectoire ≤ 6 — 6.67 {"fleurs":5.16,"bois":9.3,"herbe":8.67,"roche":3.17,"tapis":0.1,"plaine":13.79,"nuages":5.63}
+     fourmillement : trajectoire 3×3 (critère) 6.67 | trajectoire stricte 365.95 {"fleurs":19.87,"bois":33.37,"herbe":309.12,"roche":458.59,"tapis":2.77,"plaine":1591.3,"nuages":671.27} | stricte centrée 11.17 {"fleurs":5.69,"bois":24.82,"herbe":15.45,"roche":7.15,"tapis":3.13,"plaine":null,"nuages":6.78} (27 % des points) | case d'écran 98.57
+OK    allers-retours couchant : tapis ≤ 8 — 0.1 (225 cases)
+OK    allers-retours couchant : roche ≤ 5 — 3.17 (3835 cases)
+ÉCHEC allers-retours couchant : herbe ≤ 8 — 8.67 (6572 cases)
+     sur trajectoire, par bande de profondeur : {"proche":20.8,"sol":3.07,"plaine":8.71,"lointain":3.96,"couronne":5.1,"tronc":9.3}
+     pour information, le long du contenu suivi par le rendu : 17.21 {"fleurs":1.49,"bois":12.91,"herbe":33.87,"roche":3.55,"tapis":0.87,"plaine":12.74,"nuages":2.44} ; 85.1 % des cases suivies
+     pour information, case d'écran par case d'écran : 98.57 par seconde simulée {"fleurs":7.37,"bois":27.18,"herbe":55.16,"roche":92.1,"tapis":2.77,"plaine":496.4,"nuages":549.69} (36.57 par seconde réelle, comme en session 4)
+OK    traînée couchant : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {"nuages":0.37}
+     bande lointaine : 2.77 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 3.58
+  couchant : 3 passages, pire / moyenne
+     trajectoire 3×3 : pire 6.67, moyenne 5.52 (3.91 ; 5.98 ; 6.67)
+     trajectoire stricte : pire 365.95, moyenne 325.18 (271.69 ; 337.91 ; 365.95)
+     stricte centrée : pire 11.17, moyenne 10.43 (10.86 ; 9.27 ; 11.17)
+     case d'écran : pire 98.57, moyenne 81.62 (67.16 ; 79.14 ; 98.57)
+     traînée max : pire 0, moyenne 0 (0 ; 0 ; 0)
+     fleurs 3×3 : pire 5.16, moyenne 3.92 (2.35 ; 4.26 ; 5.16)
+     fleurs stricte : pire 19.87, moyenne 13.54 (6.53 ; 14.22 ; 19.87)
+     fleurs stricte centrée : pire 5.69, moyenne 5.05 (3.81 ; 5.66 ; 5.69)
+     fleurs écran : pire 7.37, moyenne 6.3 (6.15 ; 5.38 ; 7.37)
+     bois 3×3 : pire 11.4, moyenne 9.33 (11.4 ; 7.28 ; 9.3)
+     bois stricte : pire 36.32, moyenne 31.28 (36.32 ; 24.15 ; 33.37)
+     bois stricte centrée : pire 31.71, moyenne 25.84 (31.71 ; 20.98 ; 24.82)
+     bois écran : pire 35.89, moyenne 28.41 (35.89 ; 22.17 ; 27.18)
+     herbe 3×3 : pire 8.67, moyenne 6.44 (3.42 ; 7.24 ; 8.67)
+     herbe stricte : pire 309.12, moyenne 266.09 (202.28 ; 286.86 ; 309.12)
+     herbe stricte centrée : pire 15.45, moyenne 12.89 (12.41 ; 10.82 ; 15.45)
+     herbe écran : pire 55.16, moyenne 43.62 (31.13 ; 44.57 ; 55.16)
+     roche 3×3 : pire 3.52, moyenne 3.25 (3.06 ; 3.52 ; 3.17)
+     roche stricte : pire 490.68, moyenne 458.48 (426.18 ; 490.68 ; 458.59)
+     roche stricte centrée : pire 7.15, moyenne 5.43 (7.02 ; 2.13 ; 7.15)
+     roche écran : pire 120.53, moyenne 105.03 (102.47 ; 120.53 ; 92.1)
+     tapis 3×3 : pire 0.15, moyenne 0.08 (0 ; 0.15 ; 0.1)
+     tapis stricte : pire 7.97, moyenne 4.64 (3.19 ; 7.97 ; 2.77)
+     tapis stricte centrée : pire 3.13, moyenne 2.09 (2.65 ; 0.49 ; 3.13)
+     tapis écran : pire 2.92, moyenne 2.1 (2.92 ; 0.6 ; 2.77)
+     plaine 3×3 : pire 17.63, moyenne 15.77 (17.63 ; 15.88 ; 13.79)
+     plaine stricte : pire 1676.22, moyenne 1616.77 (1582.8 ; 1676.22 ; 1591.3)
+     plaine écran : pire 570.24, moyenne 516.39 (482.53 ; 570.24 ; 496.4)
+     glissement proche : pire 0.535, moyenne 0.56 (0.558 ; 0.575 ; 0.535)
+     glissement proche à 120 images : pire 0.186, moyenne 0.2 (0.207 ; 0.212 ; 0.186)
+     glissement sol : pire 0.486, moyenne 0.51 (0.521 ; 0.486 ; 0.518)
+     glissement sol à 120 images : pire 0.042, moyenne 0.07 (0.086 ; 0.042 ; 0.07)
+     glissement plaine : pire 0.384, moyenne 0.42 (0.4 ; 0.384 ; 0.485)
+     glissement plaine à 120 images : pire -0.23, moyenne -0.21 (-0.196 ; -0.23 ; -0.201)
+     glissement lointain : pire 0.711, moyenne 0.72 (0.719 ; 0.724 ; 0.711)
+     glissement lointain à 120 images : pire 0.172, moyenne 0.24 (0.309 ; 0.228 ; 0.172)
+     glissement couronne à 120 images : pire 0.642, moyenne 0.7 (0.759 ; 0.642 ; 0.712)
+     glissement tronc à 120 images : pire 0.261, moyenne 0.38 (0.472 ; 0.261 ; 0.413)
+  nuit (passage 1/3) : 235 images, 23.4 i/s pendant la mesure
+OK    glissement nuit proche : S ≥ 0.3 — S 0.583 (décalée 0.763 / non décalée 0.18), 32773 cases informatives (24 %), renouvellement 0.997
+OK    glissement nuit sol : S ≥ 0.3 — S 0.489 (décalée 0.741 / non décalée 0.252), 57546 cases informatives (22.4 %), renouvellement 1.02
+OK    glissement nuit plaine : S ≥ 0.3 — S 0.368 (décalée 0.654 / non décalée 0.286), 74287 cases informatives (28.9 %), renouvellement 0.915
+OK    glissement nuit lointain : S ≥ 0.3 — S 0.728 (décalée 0.83 / non décalée 0.102), 179433 cases informatives (48.4 %), renouvellement 0.972
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.142 (décalée 0.512 / non décalée 0.371), 69062 cases informatives (38.1 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.055 (décalée 0.494 / non décalée 0.439), 119428 cases informatives (39.4 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.324 (décalée 0.251 / non décalée 0.575), 56151 cases informatives (60.8 %), déplacement attendu médian 61 cases
+     lointain à 120 images (information) : S 0.346 (décalée 0.472 / non décalée 0.127), 109301 cases informatives (85 %), déplacement attendu médian 82 cases
+     couronne à 120 images (information) : S 0.699 (décalée 0.834 / non décalée 0.135), 15956 cases informatives (15.9 %), déplacement attendu médian 8 cases
+ÉCHEC glissement nuit tronc à 120 images : S ≥ 0.3 — S 0.298 (décalée 0.437 / non décalée 0.139), 9685 cases informatives (57.5 %), déplacement attendu médian 3 cases
+ÉCHEC allers-retours nuit sur trajectoire ≤ 6 — 7.8 {"fleurs":1.73,"bois":9.88,"herbe":11.88,"ciel":12.28,"roche":4.27,"tapis":0.33,"plaine":17.5}
+     fourmillement : trajectoire 3×3 (critère) 7.8 | trajectoire stricte 384.5 {"fleurs":4.73,"bois":28.76,"herbe":378.49,"ciel":296.13,"roche":532.01,"tapis":2.33,"plaine":1688.88} | stricte centrée 10.38 {"fleurs":4.06,"bois":27.26,"herbe":13.74,"ciel":10.99,"roche":10.6,"tapis":1.97,"plaine":null} (31.2 % des points) | case d'écran 81.43
+OK    allers-retours nuit : tapis ≤ 8 — 0.33 (257 cases)
+OK    allers-retours nuit : roche ≤ 5 — 4.27 (4107 cases)
+ÉCHEC allers-retours nuit : herbe ≤ 8 — 11.88 (6311 cases)
+     sur trajectoire, par bande de profondeur : {"proche":22.38,"sol":3.36,"plaine":15.19,"lointain":4.87,"couronne":1.73,"tronc":9.88}
+     pour information, le long du contenu suivi par le rendu : 22.48 {"fleurs":0.98,"bois":22.24,"herbe":45.87,"ciel":14.36,"roche":2.41,"tapis":0.08,"plaine":19.75} ; 81 % des cases suivies
+     pour information, case d'écran par case d'écran : 81.43 par seconde simulée {"fleurs":4.02,"bois":28.76,"herbe":52.71,"ciel":468.83,"roche":115.75,"tapis":2.33,"plaine":580.19} (31.72 par seconde réelle, comme en session 4)
+OK    traînée nuit : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 2.06 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 1.99
+  nuit (passage 2/3) : 184 images, 18.3 i/s pendant la mesure
+OK    glissement nuit proche : S ≥ 0.3 — S 0.554 (décalée 0.759 / non décalée 0.205), 21598 cases informatives (20.6 %), renouvellement 0.996
+OK    glissement nuit sol : S ≥ 0.3 — S 0.487 (décalée 0.74 / non décalée 0.253), 39374 cases informatives (20 %), renouvellement 1.039
+OK    glissement nuit plaine : S ≥ 0.3 — S 0.429 (décalée 0.693 / non décalée 0.264), 52121 cases informatives (23 %), renouvellement 0.949
+OK    glissement nuit lointain : S ≥ 0.3 — S 0.689 (décalée 0.816 / non décalée 0.127), 112549 cases informatives (41.6 %), renouvellement 0.959
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.223 (décalée 0.563 / non décalée 0.34), 37090 cases informatives (36.1 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.052 (décalée 0.491 / non décalée 0.44), 67075 cases informatives (40.2 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.214 (décalée 0.337 / non décalée 0.551), 32909 cases informatives (55 %), déplacement attendu médian 61 cases
+     lointain à 120 images (information) : S 0.19 (décalée 0.401 / non décalée 0.211), 58664 cases informatives (83.3 %), déplacement attendu médian 82 cases
+     couronne à 120 images (information) : S 0.732 (décalée 0.846 / non décalée 0.114), 10450 cases informatives (18.3 %), déplacement attendu médian 12 cases
+ÉCHEC glissement nuit tronc à 120 images : S ≥ 0.3 — S 0.282 (décalée 0.41 / non décalée 0.129), 4168 cases informatives (50.8 %), déplacement attendu médian 6 cases
+ÉCHEC allers-retours nuit sur trajectoire ≤ 6 — 6.5 {"fleurs":6.82,"bois":15.73,"herbe":6.92,"ciel":12.06,"roche":2.8,"tapis":0.89,"plaine":22.87}
+     fourmillement : trajectoire 3×3 (critère) 6.5 | trajectoire stricte 314.08 {"fleurs":22.8,"bois":47.51,"herbe":285.3,"ciel":310.62,"roche":383.13,"tapis":8.81,"plaine":1877.12} | stricte centrée 11.73 {"fleurs":4.93,"bois":24.45,"herbe":16.32,"ciel":9.16,"roche":5,"tapis":1.2,"plaine":null} (26.2 % des points) | case d'écran 79.8
+OK    allers-retours nuit : tapis ≤ 8 — 0.89 (205 cases)
+OK    allers-retours nuit : roche ≤ 5 — 2.8 (3916 cases)
+OK    allers-retours nuit : herbe ≤ 8 — 6.92 (5692 cases)
+     sur trajectoire, par bande de profondeur : {"proche":9.87,"sol":3.72,"plaine":12.18,"lointain":4.08,"couronne":6.81,"tronc":15.73}
+     pour information, le long du contenu suivi par le rendu : 16.32 {"fleurs":1.78,"bois":19.2,"herbe":32.2,"ciel":50.74,"roche":3.2,"tapis":2.28,"plaine":15.59} ; 80.3 % des cases suivies
+     pour information, case d'écran par case d'écran : 79.8 par seconde simulée {"fleurs":6.45,"bois":30.98,"herbe":56.4,"ciel":556.72,"roche":93.55,"tapis":3.48,"plaine":630.52} (24.38 par seconde réelle, comme en session 4)
+OK    traînée nuit : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 1.6 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 2.65
+  nuit (passage 3/3) : 181 images, 18 i/s pendant la mesure
+OK    glissement nuit proche : S ≥ 0.3 — S 0.598 (décalée 0.784 / non décalée 0.186), 23742 cases informatives (22.8 %), renouvellement 1.004
+OK    glissement nuit sol : S ≥ 0.3 — S 0.533 (décalée 0.762 / non décalée 0.23), 50021 cases informatives (26.1 %), renouvellement 1.045
+OK    glissement nuit plaine : S ≥ 0.3 — S 0.397 (décalée 0.67 / non décalée 0.273), 57522 cases informatives (28 %), renouvellement 0.912
+OK    glissement nuit lointain : S ≥ 0.3 — S 0.702 (décalée 0.819 / non décalée 0.117), 122207 cases informatives (44.1 %), renouvellement 0.957
+     couronne : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     tronc : S null (décalée null / non décalée null), 0 cases informatives (0 %), renouvellement null (trop peu de cases informatives pour un seuil)
+     proche à 120 images (information) : S 0.297 (décalée 0.597 / non décalée 0.3), 42539 cases informatives (43.6 %), déplacement attendu médian 23 cases
+     sol à 120 images (information) : S 0.043 (décalée 0.48 / non décalée 0.437), 67147 cases informatives (42.3 %), déplacement attendu médian 25 cases
+     plaine à 120 images (information) : S -0.096 (décalée 0.345 / non décalée 0.441), 34590 cases informatives (65.3 %), déplacement attendu médian 60 cases
+     lointain à 120 images (information) : S 0.328 (décalée 0.469 / non décalée 0.14), 54680 cases informatives (82.4 %), déplacement attendu médian 83 cases
+     couronne à 120 images (information) : S 0.708 (décalée 0.836 / non décalée 0.127), 12330 cases informatives (21.9 %), déplacement attendu médian 7 cases
+OK    glissement nuit tronc à 120 images : S ≥ 0.3 — S 0.467 (décalée 0.531 / non décalée 0.063), 8111 cases informatives (71.9 %), déplacement attendu médian 7 cases
+OK    allers-retours nuit sur trajectoire ≤ 6 — 6 {"fleurs":2.86,"bois":16.63,"herbe":7.1,"ciel":7.75,"roche":2.72,"tapis":0.16,"plaine":21.63}
+     fourmillement : trajectoire 3×3 (critère) 6 | trajectoire stricte 344.27 {"fleurs":11.62,"bois":47.26,"herbe":346.24,"ciel":317.32,"roche":420.09,"tapis":3.04,"plaine":1747.58} | stricte centrée 12.61 {"fleurs":4.29,"bois":40.11,"herbe":15.26,"ciel":17.52,"roche":3.5,"tapis":3.08,"plaine":null} (32.4 % des points) | case d'écran 77.95
+OK    allers-retours nuit : tapis ≤ 8 — 0.16 (176 cases)
+OK    allers-retours nuit : roche ≤ 5 — 2.72 (3869 cases)
+OK    allers-retours nuit : herbe ≤ 8 — 7.1 (5955 cases)
+     sur trajectoire, par bande de profondeur : {"proche":11.83,"sol":2.97,"plaine":14.59,"lointain":3.64,"couronne":2.85,"tronc":16.63}
+     pour information, le long du contenu suivi par le rendu : 20.2 {"fleurs":1.37,"bois":34.3,"herbe":39.93,"ciel":5.66,"roche":1.72,"tapis":1.04,"plaine":22.49} ; 81.2 % des cases suivies
+     pour information, case d'écran par case d'écran : 77.95 par seconde simulée {"fleurs":5.06,"bois":44.97,"herbe":51.76,"ciel":508.43,"roche":102.17,"tapis":3.04,"plaine":538.14} (23.37 par seconde réelle, comme en session 4)
+OK    traînée nuit : aucune case de fleurs hors de la couronne — max 0 par image ; autres familles sans couverture (par image) {}
+     bande lointaine : 1.87 % des cases encrées diffèrent de l'image précédente décalée ; points isolés qui glissent (exclus) : 2.33
+  nuit : 3 passages, pire / moyenne
+     trajectoire 3×3 : pire 7.8, moyenne 6.77 (7.8 ; 6.5 ; 6)
+     trajectoire stricte : pire 384.5, moyenne 347.62 (384.5 ; 314.08 ; 344.27)
+     stricte centrée : pire 12.61, moyenne 11.57 (10.38 ; 11.73 ; 12.61)
+     case d'écran : pire 81.43, moyenne 79.73 (81.43 ; 79.8 ; 77.95)
+     traînée max : pire 0, moyenne 0 (0 ; 0 ; 0)
+     fleurs 3×3 : pire 6.82, moyenne 3.8 (1.73 ; 6.82 ; 2.86)
+     fleurs stricte : pire 22.8, moyenne 13.05 (4.73 ; 22.8 ; 11.62)
+     fleurs stricte centrée : pire 4.93, moyenne 4.43 (4.06 ; 4.93 ; 4.29)
+     fleurs écran : pire 6.45, moyenne 5.18 (4.02 ; 6.45 ; 5.06)
+     bois 3×3 : pire 16.63, moyenne 14.08 (9.88 ; 15.73 ; 16.63)
+     bois stricte : pire 47.51, moyenne 41.18 (28.76 ; 47.51 ; 47.26)
+     bois stricte centrée : pire 40.11, moyenne 30.61 (27.26 ; 24.45 ; 40.11)
+     bois écran : pire 44.97, moyenne 34.9 (28.76 ; 30.98 ; 44.97)
+     herbe 3×3 : pire 11.88, moyenne 8.63 (11.88 ; 6.92 ; 7.1)
+     herbe stricte : pire 378.49, moyenne 336.68 (378.49 ; 285.3 ; 346.24)
+     herbe stricte centrée : pire 16.32, moyenne 15.11 (13.74 ; 16.32 ; 15.26)
+     herbe écran : pire 56.4, moyenne 53.62 (52.71 ; 56.4 ; 51.76)
+     roche 3×3 : pire 4.27, moyenne 3.26 (4.27 ; 2.8 ; 2.72)
+     roche stricte : pire 532.01, moyenne 445.08 (532.01 ; 383.13 ; 420.09)
+     roche stricte centrée : pire 10.6, moyenne 6.37 (10.6 ; 5 ; 3.5)
+     roche écran : pire 115.75, moyenne 103.82 (115.75 ; 93.55 ; 102.17)
+     tapis 3×3 : pire 0.89, moyenne 0.46 (0.33 ; 0.89 ; 0.16)
+     tapis stricte : pire 8.81, moyenne 4.73 (2.33 ; 8.81 ; 3.04)
+     tapis stricte centrée : pire 3.08, moyenne 2.08 (1.97 ; 1.2 ; 3.08)
+     tapis écran : pire 3.48, moyenne 2.95 (2.33 ; 3.48 ; 3.04)
+     plaine 3×3 : pire 22.87, moyenne 20.67 (17.5 ; 22.87 ; 21.63)
+     plaine stricte : pire 1877.12, moyenne 1771.19 (1688.88 ; 1877.12 ; 1747.58)
+     plaine écran : pire 630.52, moyenne 582.95 (580.19 ; 630.52 ; 538.14)
+     glissement proche : pire 0.554, moyenne 0.58 (0.583 ; 0.554 ; 0.598)
+     glissement proche à 120 images : pire 0.142, moyenne 0.22 (0.142 ; 0.223 ; 0.297)
+     glissement sol : pire 0.487, moyenne 0.5 (0.489 ; 0.487 ; 0.533)
+     glissement sol à 120 images : pire 0.043, moyenne 0.05 (0.055 ; 0.052 ; 0.043)
+     glissement plaine : pire 0.368, moyenne 0.4 (0.368 ; 0.429 ; 0.397)
+     glissement plaine à 120 images : pire -0.324, moyenne -0.21 (-0.324 ; -0.214 ; -0.096)
+     glissement lointain : pire 0.689, moyenne 0.71 (0.728 ; 0.689 ; 0.702)
+     glissement lointain à 120 images : pire 0.19, moyenne 0.29 (0.346 ; 0.19 ; 0.328)
+     glissement couronne à 120 images : pire 0.699, moyenne 0.71 (0.699 ; 0.732 ; 0.708)
+     glissement tronc à 120 images : pire 0.282, moyenne 0.35 (0.298 ; 0.282 ; 0.467)
+OK    console sans erreur
+
+===== stability (27 s, code 0)
+OK    tout figé : diff de pixels nul — 957957 octets comparés
+OK    brise + herbe en marche (cycles en pause) : cœur du tronc immobile — 51 cases surveillées, 0 ont changé 
+     bords du tronc (bois + herbe qui ondule derrière) : 0 / 12 cases ont changé au moins une fois en 150 images
+OK    brise + herbe en marche (cycles en pause) : ciel vide immobile — 2713 cases surveillées, 0 ont changé
+     avec le cycle jour/nuit en marche (×1) : 0 / 51 cases du cœur du tronc ont changé une fois (la lumière tourne), ciel 0 / 2718
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), jour — 0 case(s) 
+     jour : 2 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), couchant — 0 case(s) 
+     couchant : 0 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), nuit — 0 case(s) 
+     nuit : 3 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    couchant : ciel vide immobile — 0 / 2021
+     nuit : 0 / 2154 cases de ciel vide ont changé (étoiles qui scintillent exprès)
+     sur-échantillonnage 2 → 2
+     pour info : 3.5 cases changent par image en moyenne sur 32000 (brise + herbe + cycles)
+OK    console sans erreur
+
+===== stability (28 s, code 0)
+OK    tout figé : diff de pixels nul — 959470 octets comparés
+OK    brise + herbe en marche (cycles en pause) : cœur du tronc immobile — 51 cases surveillées, 0 ont changé 
+     bords du tronc (bois + herbe qui ondule derrière) : 0 / 12 cases ont changé au moins une fois en 150 images
+OK    brise + herbe en marche (cycles en pause) : ciel vide immobile — 2719 cases surveillées, 0 ont changé
+     avec le cycle jour/nuit en marche (×1) : 0 / 51 cases du cœur du tronc ont changé une fois (la lumière tourne), ciel 0 / 2719
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), jour — 0 case(s) 
+     jour : 2 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), couchant — 0 case(s) 
+     couchant : 1 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), nuit — 0 case(s) 
+     nuit : 2 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    couchant : ciel vide immobile — 0 / 2027
+     nuit : 0 / 2154 cases de ciel vide ont changé (étoiles qui scintillent exprès)
+     sur-échantillonnage 2 → 2
+     pour info : 3.4 cases changent par image en moyenne sur 32000 (brise + herbe + cycles)
+OK    console sans erreur
+
+===== stability (29 s, code 0)
+OK    tout figé : diff de pixels nul — 956973 octets comparés
+OK    brise + herbe en marche (cycles en pause) : cœur du tronc immobile — 51 cases surveillées, 0 ont changé 
+     bords du tronc (bois + herbe qui ondule derrière) : 0 / 12 cases ont changé au moins une fois en 150 images
+OK    brise + herbe en marche (cycles en pause) : ciel vide immobile — 2713 cases surveillées, 0 ont changé
+     avec le cycle jour/nuit en marche (×1) : 0 / 51 cases du cœur du tronc ont changé une fois (la lumière tourne), ciel 0 / 2718
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), jour — 0 case(s) 
+     jour : 2 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), couchant — 0 case(s) 
+     couchant : 0 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    aucune case ne clignote (3 retours A→B→A rapides en 2,5 s), nuit — 0 case(s) 
+     nuit : 4 retours rapides en tout ; 0 case(s) changent ≥ 8 fois (mouvement lent au vent, pour info)
+OK    couchant : ciel vide immobile — 0 / 2026
+     nuit : 0 / 2154 cases de ciel vide ont changé (étoiles qui scintillent exprès)
+     sur-échantillonnage 2 → 2
+     pour info : 3.4 cases changent par image en moyenne sur 32000 (brise + herbe + cycles)
+OK    console sans erreur
+
+===== perf (40 s, code 1)
+ÉCHEC 1920×1080 au calme, jour — rAF médiane 16.7 ms, p95 33.3 ms, pire 33.6 ms, CPU image 1.7 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, jour — 1926 pétales, simulation 2.7 ms, rAF médiane 16.7 ms, p95 33.3 ms, pire 33.5 ms, CPU image 4.0 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 au calme, couchant — rAF médiane 16.7 ms, p95 33.4 ms, pire 33.7 ms, CPU image 1.6 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, couchant — 1694 pétales, simulation 2.4 ms, rAF médiane 16.7 ms, p95 33.4 ms, pire 33.8 ms, CPU image 4.0 ms, grille 384×120, SS 2
+OK    console sans erreur
+     GPU : ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)
+
+===== perf (41 s, code 1)
+ÉCHEC 1920×1080 au calme, jour — rAF médiane 16.7 ms, p95 33.3 ms, pire 33.5 ms, CPU image 1.4 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, jour — 1954 pétales, simulation 2.4 ms, rAF médiane 16.7 ms, p95 33.3 ms, pire 33.4 ms, CPU image 3.7 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 au calme, couchant — rAF médiane 16.7 ms, p95 33.4 ms, pire 37.6 ms, CPU image 1.7 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, couchant — 1611 pétales, simulation 0.6 ms, rAF médiane 16.7 ms, p95 33.4 ms, pire 33.5 ms, CPU image 1.0 ms, grille 384×120, SS 2
+OK    console sans erreur
+     GPU : ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)
+
+===== perf (40 s, code 1)
+ÉCHEC 1920×1080 au calme, jour — rAF médiane 16.7 ms, p95 33.3 ms, pire 33.4 ms, CPU image 1.6 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, jour — 1904 pétales, simulation 1.1 ms, rAF médiane 16.7 ms, p95 33.3 ms, pire 33.4 ms, CPU image 1.8 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 au calme, couchant — rAF médiane 16.7 ms, p95 33.4 ms, pire 33.5 ms, CPU image 1.9 ms, grille 384×120, SS 2
+ÉCHEC 1920×1080 pluie au maximum, couchant — 1705 pétales, simulation 2.3 ms, rAF médiane 16.7 ms, p95 33.4 ms, pire 33.5 ms, CPU image 3.6 ms, grille 384×120, SS 2
+OK    console sans erreur
+     GPU : ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)
+
+===== contours (26 s, code 1)
+     jour : luminosité moyenne F 39.2, B 32.9, |F − B| moyen par case 6.37 (contrôle : les deux images diffèrent)
+     jour : cases de bord de la couronne (information) : 740, 63 plus sombres que le fond de > 3 niveaux, p99 17.1
+ÉCHEC jour : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 941 cases (fond : ciel ou lointain), 54 plus sombres de > 3 niveaux (5.7 %), écart moyen 0.67, p99 15.7, pire 29.5
+ÉCHEC jour : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 258 cases (fond : ciel ou lointain), 9 plus sombres de > 3 niveaux (3.5 %), écart moyen 0.51, p99 16.1, pire 28.7, 322 cases de pétales
+     couchant : luminosité moyenne F 57.3, B 51.8, |F − B| moyen par case 5.54 (contrôle : les deux images diffèrent)
+     couchant : cases de bord de la couronne (information) : 824, 49 plus sombres que le fond de > 3 niveaux, p99 21.9
+ÉCHEC couchant : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 981 cases (fond : ciel ou lointain), 44 plus sombres de > 3 niveaux (4.5 %), écart moyen 0.66, p99 21.9, pire 33.2
+ÉCHEC couchant : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 333 cases (fond : ciel ou lointain), 5 plus sombres de > 3 niveaux (1.5 %), écart moyen 0.20, p99 11.7, pire 19.1, 283 cases de pétales
+     nuit : luminosité moyenne F 23.1, B 16.8, |F − B| moyen par case 6.30 (contrôle : les deux images diffèrent)
+     nuit : cases de bord de la couronne (information) : 787, 3 plus sombres que le fond de > 3 niveaux, p99 -0.5
+OK    nuit : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 979 cases (fond : ciel ou lointain), 3 plus sombres de > 3 niveaux (0.3 %), écart moyen 0.02, p99 -0.9, pire 4.8
+OK    nuit : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 273 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -10.2, pire -7.3, 269 cases de pétales
+OK    console sans erreur
+
+===== contours (26 s, code 1)
+     jour : luminosité moyenne F 39.2, B 32.9, |F − B| moyen par case 6.34 (contrôle : les deux images diffèrent)
+     jour : cases de bord de la couronne (information) : 752, 67 plus sombres que le fond de > 3 niveaux, p99 18.1
+ÉCHEC jour : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 987 cases (fond : ciel ou lointain), 64 plus sombres de > 3 niveaux (6.5 %), écart moyen 0.81, p99 16.9, pire 29.2
+ÉCHEC jour : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 231 cases (fond : ciel ou lointain), 3 plus sombres de > 3 niveaux (1.3 %), écart moyen 0.11, p99 3.1, pire 11.3, 295 cases de pétales
+     couchant : luminosité moyenne F 57.4, B 51.8, |F − B| moyen par case 5.67 (contrôle : les deux images diffèrent)
+     couchant : cases de bord de la couronne (information) : 802, 46 plus sombres que le fond de > 3 niveaux, p99 22.4
+ÉCHEC couchant : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 911 cases (fond : ciel ou lointain), 41 plus sombres de > 3 niveaux (4.5 %), écart moyen 0.69, p99 22.0, pire 33.5
+ÉCHEC couchant : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 361 cases (fond : ciel ou lointain), 5 plus sombres de > 3 niveaux (1.4 %), écart moyen 0.17, p99 8.1, pire 21.7, 304 cases de pétales
+     nuit : luminosité moyenne F 23.1, B 16.8, |F − B| moyen par case 6.37 (contrôle : les deux images diffèrent)
+     nuit : cases de bord de la couronne (information) : 796, 3 plus sombres que le fond de > 3 niveaux, p99 -1.8
+OK    nuit : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 968 cases (fond : ciel ou lointain), 3 plus sombres de > 3 niveaux (0.3 %), écart moyen 0.02, p99 -2.1, pire 6.1
+OK    nuit : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 290 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -10.4, pire -6.6, 289 cases de pétales
+OK    console sans erreur
+
+===== contours (26 s, code 1)
+     jour : luminosité moyenne F 39.1, B 32.9, |F − B| moyen par case 6.28 (contrôle : les deux images diffèrent)
+     jour : cases de bord de la couronne (information) : 785, 71 plus sombres que le fond de > 3 niveaux, p99 19.2
+ÉCHEC jour : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 956 cases (fond : ciel ou lointain), 68 plus sombres de > 3 niveaux (7.1 %), écart moyen 0.86, p99 17.4, pire 33.4
+ÉCHEC jour : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 288 cases (fond : ciel ou lointain), 3 plus sombres de > 3 niveaux (1.0 %), écart moyen 0.06, p99 3.9, pire 4.5, 303 cases de pétales
+     couchant : luminosité moyenne F 57.3, B 51.8, |F − B| moyen par case 5.59 (contrôle : les deux images diffèrent)
+     couchant : cases de bord de la couronne (information) : 845, 35 plus sombres que le fond de > 3 niveaux, p99 19.5
+ÉCHEC couchant : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 976 cases (fond : ciel ou lointain), 35 plus sombres de > 3 niveaux (3.6 %), écart moyen 0.58, p99 19.0, pire 33.5
+OK    couchant : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 352 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -1.9, pire -1.0, 284 cases de pétales
+     nuit : luminosité moyenne F 23.1, B 16.8, |F − B| moyen par case 6.30 (contrôle : les deux images diffèrent)
+     nuit : cases de bord de la couronne (information) : 787, 3 plus sombres que le fond de > 3 niveaux, p99 -0.7
+OK    nuit : bande de 2 cases autour de la couronne, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 988 cases (fond : ciel ou lointain), 3 plus sombres de > 3 niveaux (0.3 %), écart moyen 0.02, p99 -2.0, pire 6.4
+OK    nuit : bande de 2 cases autour des pétales, jamais plus sombre que le fond voisin (p99 de l'écart ≤ 3) — 261 cases (fond : ciel ou lointain), 0 plus sombres de > 3 niveaux (0.0 %), écart moyen 0.00, p99 -9.1, pire -6.2, 271 cases de pétales
+OK    console sans erreur
+
+===== occlusion (54 s, code 1)
+  départ jour      cases couvertes (≥ 0.5) : 2761 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 683 cases intérieures changent de plus de 3 niveaux (pire 2.6) ; glyphe changé (hors mesure) : 0
+OK    départ jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 683
+  départ couchant  cases couvertes (≥ 0.5) : 2750 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 608 cases intérieures changent de plus de 3 niveaux (pire 2.7) ; glyphe changé (hors mesure) : 0
+OK    départ couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 608
+  départ nuit      cases couvertes (≥ 0.5) : 2744 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 673 cases intérieures changent de plus de 3 niveaux (pire 1.7) ; glyphe changé (hors mesure) : 0
+OK    départ nuit : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 673
+  ciel jour        cases couvertes (≥ 0.5) : 2682 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 1 / 591 cases intérieures changent de plus de 3 niveaux (pire 4.9) ; ex. (colonne, ligne depuis le haut, écart) 177,36,4.9 ; glyphe changé (hors mesure) : 0
+ÉCHEC ciel jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 1 / 591
+  ciel couchant    cases couvertes (≥ 0.5) : 2683 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 587 cases intérieures changent de plus de 3 niveaux (pire 2.3) ; glyphe changé (hors mesure) : 0
+OK    ciel couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 587
+  contre-jour      cases couvertes (≥ 0.5) : 2417 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 565 cases intérieures changent de plus de 3 niveaux (pire 2.7) ; glyphe changé (hors mesure) : 0
+OK    contre-jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 565
+OK    console sans erreur
+
+===== occlusion (53 s, code 1)
+  départ jour      cases couvertes (≥ 0.5) : 2761 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 662 cases intérieures changent de plus de 3 niveaux (pire 0.3) ; glyphe changé (hors mesure) : 0
+OK    départ jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 662
+  départ couchant  cases couvertes (≥ 0.5) : 2751 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 643 cases intérieures changent de plus de 3 niveaux (pire 1.2) ; glyphe changé (hors mesure) : 0
+OK    départ couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 643
+  départ nuit      cases couvertes (≥ 0.5) : 2747 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 689 cases intérieures changent de plus de 3 niveaux (pire 1.6) ; glyphe changé (hors mesure) : 0
+OK    départ nuit : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 689
+  ciel jour        cases couvertes (≥ 0.5) : 2679 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 1 / 630 cases intérieures changent de plus de 3 niveaux (pire 9.0) ; ex. (colonne, ligne depuis le haut, écart) 177,36,9 ; glyphe changé (hors mesure) : 0
+ÉCHEC ciel jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 1 / 630
+  ciel couchant    cases couvertes (≥ 0.5) : 2670 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 1 / 680 cases intérieures changent de plus de 3 niveaux (pire 3.0) ; ex. (colonne, ligne depuis le haut, écart) 178,42,3 ; glyphe changé (hors mesure) : 0
+ÉCHEC ciel couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 1 / 680
+  contre-jour      cases couvertes (≥ 0.5) : 2417 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 550 cases intérieures changent de plus de 3 niveaux (pire 2.2) ; glyphe changé (hors mesure) : 0
+OK    contre-jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 550
+OK    console sans erreur
+
+===== occlusion (52 s, code 1)
+  départ jour      cases couvertes (≥ 0.5) : 2761 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 662 cases intérieures changent de plus de 3 niveaux (pire 0.3) ; glyphe changé (hors mesure) : 0
+OK    départ jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 662
+  départ couchant  cases couvertes (≥ 0.5) : 2750 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 642 cases intérieures changent de plus de 3 niveaux (pire 1.1) ; glyphe changé (hors mesure) : 0
+OK    départ couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 642
+  départ nuit      cases couvertes (≥ 0.5) : 2746 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 684 cases intérieures changent de plus de 3 niveaux (pire 1.8) ; glyphe changé (hors mesure) : 0
+OK    départ nuit : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 684
+  ciel jour        cases couvertes (≥ 0.5) : 2679 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 1 / 640 cases intérieures changent de plus de 3 niveaux (pire 10.1) ; ex. (colonne, ligne depuis le haut, écart) 177,36,10.1 ; glyphe changé (hors mesure) : 0
+ÉCHEC ciel jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 1 / 640
+  ciel couchant    cases couvertes (≥ 0.5) : 2672 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 1 / 661 cases intérieures changent de plus de 3 niveaux (pire 3.1) ; ex. (colonne, ligne depuis le haut, écart) 178,42,3.1 ; glyphe changé (hors mesure) : 0
+ÉCHEC ciel couchant : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 1 / 661
+  contre-jour      cases couvertes (≥ 0.5) : 2418 par image ; famille de derrière affichée : 0 sur 40 images ; image sans reliefs ni nuages : 0 / 515 cases intérieures changent de plus de 3 niveaux (pire 2.2) ; glyphe changé (hors mesure) : 0
+OK    contre-jour : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief) — 0 cases ; 0 / 515
+OK    console sans erreur
+
+===== cycle (149 s, code 0)
+  171 pas de 0.002 (0,86 → 1 → 0,2) ; écart par pas : médiane 0.09, pire 1.36 niveaux au jour 0.958, passage 1 → 0 : 0.26
+OK    matin sans saut (écart par pas ≤ 3 niveaux) — pire 1.36 au jour 0.958
+OK    passage 1 → 0 invisible (≤ 1,5 × le plus grand des 6 pas voisins) — 0.26 niveaux ; voisins 0.38 0.18 0.21 0.26 0.24 0.23
+OK    le matin ne revient pas vers la nuit (luminosité ≤ 1 niveau sous son maximum, jusqu'au jour) — recul 0.87 au jour 0.106 ; ensuite, en plein jour (information) : 2.06
+OK    console sans erreur
+
+===== palette (15 s, code 0)
+OK    jour : le rose reste le plus lumineux (p90 du décor < p50 des fleurs) — fleurs p50 149 p90 179, bois p50 80 p90 100, herbe p50 67 p90 83, roche p50 97 p90 120, tapis p50 144 p90 152, plaine p50 76 p90 84
+OK    nuit : le rose reste le plus lumineux (p90 du décor < p50 des fleurs) — fleurs p50 137 p90 161, bois p50 63 p90 75, herbe p50 45 p90 53, ciel p50 224 p90 224, roche p50 56 p90 67, tapis p50 136 p90 144, plaine p50 51 p90 58
+     couchant (information) : fleurs p50 145 p90 169, bois p50 79 p90 91, herbe p50 60 p90 71, roche p50 82 p90 92, tapis p50 145 p90 153, plaine p50 73 p90 80, nuages p50 145 p90 156
+OK    console sans erreur
+
+===== smoke (13 s, code 0)
+OK    chargement en file:// — file:///C:/Users/Franck/Desktop/Sakura%20ASCII/sakura-ascii.html#seed=sakura
+OK    console sans erreur ni avertissement
+OK    aucune requête réseau externe — 1 requête(s), toutes locales
+OK    graine écrite dans l’URL
+OK    icônes de l’onglet intégrées et lisibles — icon 32x32 → 32×32, icon 64x64 → 64×64, apple-touch-icon 180x180 → 180×180
+     GPU : ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E9B) Direct3D11 vs_5_0 ps_5_0, D3D11)
+     stats : {"fps":60,"frameMs":16.700000000000728,"cpuMs":0.6999999992549419,"frames":160,"cols":320,"rows":100,"seed":"sakura","state":"grown","nodes":2351,"woodTriangles":20972,"blossoms":2552,"petals":12,"petalsAir":12,"petalsGround":0,"petalMs":0.1,"lastClick":""}
+
+===== step6 (17 s, code 0)
+OK    touche N : phase suivante — crépuscule
+OK    console sans erreur
+
+===== a11y (14 s, code 0)
+OK    mouvement réduit : pousse quasi instantanée — grown
+OK    mouvement réduit : pas de secousse — secousse 0
+OK    console sans erreur
+
+===== config (14 s, code 0)
+OK    réglages : erreur-de-syntaxe → défauts + message — réglages illisibles (ligne 28) : valeurs par défaut utilisées
+OK    réglages : valeurs-invalides → défauts + message — réglages corrigés (défaut repris) : PETAL_GLYPHS invalide, GLOW invalide
+
+===== controls (24 s, code 0)
+OK    touche R : nouvel arbre — s2mbl4
+OK    bouton « nouvel arbre » — 1s9vx3
+OK    #seed= partagé → même arbre — 1995 nœuds
+OK    glisser : la caméra tourne — azimut 20° → -40°
+OK    molette : zoom dans les limites — 6.0 m ↔ 18.0 m (bornes 6.0–18.0)
+OK    touche F : compteur FPS — 60 fps   pire image 17 ms
+OK    touche H : aide — masquée true → false
+OK    redimensionnement : la grille suit — 320×100 → 200×77
+OK    console sans erreur
+
+===== afk (26 s, code 0)
+OK    AFK auto : rien avant le délai — azimut 20.00° → 20.00°
+OK    AFK auto : démarrage progressif — vitesse 0 → 9.81°/s, pas maximal 0.171°/image (image la plus longue 17 ms), écart maximal au pas attendu -0.020°
+OK    AFK auto : la souris rend la main, sans saut — vitesse 8.60°/s → arrêt en 1314 ms, pas maximal 0.134°/image, distance constante
+OK    AFK manuel : bouton actif et visible — [ ● AFK actif · Échap ]
+OK    AFK manuel : touches, clics, molette, glisser, vent et nouvel arbre bloqués — {"avant":{"seed":"sakura","paused":false,"speed":1,"day":"jour","bloom":"pleine floraison","lastClick":"","pressed":"true","label":"[ ● AFK actif · Échap ]"},"après":{"seed":"sakura","paused":false,"speed":1,"day":"jour","bloom":"pleine floraison","lastClick":"","gust":0,"rot":9.77},"dist":["13.13","13.13"]}
+OK    AFK manuel : la caméra tourne — 9.77°/s
+OK    AFK manuel : la souris ne le quitte pas — {"allowed":true,"auto":true,"manual":true,"idle":1.22,"speed":9.924}
+OK    AFK manuel : Échap rend la main — {"s":{"allowed":true,"auto":true,"manual":false,"idle":2,"speed":0},"pressed":"false","regrow":false}
+OK    AFK manuel : le bouton le quitte aussi
+OK    console sans erreur
+
+===== seed (14 s, code 0)
+OK    double-clic : champ éditable, graine sélectionnée — {"value":"sakura","focused":true,"selStart":0,"selEnd":6,"invalid":false,"hint":""}
+OK    saisie : aucun raccourci déclenché (R, Espace, +, -, N, B, F, H) — {"avant":{"seed":"sakura","paused":false,"speed":1,"day":"jour","bloom":"pleine floraison","fps":false,"help":true,"lastClick":"","hash":"#seed=sakura","editing":true},"après":{"seed":"sakura","paused":false,"speed":1,"day":"jour","bloom":"pleine floraison","fps":false,"help":true,"lastClick":"","hash":"#seed=sakura","editing":true}}
+OK    Entrée : l’arbre de la graine pousse, URL à jour — {"seed":"hz543u","paused":false,"speed":1,"day":"jour","bloom":"pleine floraison","fps":false,"help":true,"lastClick":"","hash":"#seed=hz543u","editing":false}
+OK    Échap : annule
+OK    clic ailleurs : annule, sans secousse — {"lastClick":["","","shake"]}
+OK    saisie invalide refusée avec un retour discret — {"empty":{"value":"","focused":true,"selStart":0,"selEnd":0,"invalid":true,"hint":"graine vide · "},"long":{"value":33,"focused":true,"selStart":33,"selEnd":33,"invalid":true,"hint":"32 caractères au plus · "}}
+OK    mode AFK manuel actif
+OK    mode AFK manuel : double-clic bloqué
+OK    passage en mode AFK : la saisie se referme
+OK    console sans erreur
+
+===== pulse jour --runs 3 (45 s, code 0)
+     jour, caméra fixe  : |Δ diamètre| 0.002 / 0.001 px, sauts ≥ 0,5 px 0.09 / 0.07 %, ≥ 1 px 0.01 / 0.01 %, rond qui naît ou s'éteint 0.03 / 0.02 % (pire / moyenne, 3 passage(s), 229076 paires)
+     jour, rotation AFK : |Δ diamètre| 0.038 / 0.032 px, sauts ≥ 0,5 px 2.75 / 2.32 %, ≥ 1 px 0.58 / 0.43 %, rond qui naît ou s'éteint 0.10 / 0.09 % (pire / moyenne, 3 passage(s), 227061 paires)
+OK    console sans erreur
+
+===== seeds 6 (21 s, code 0)
+OK    6 graines capturées — wfe7bj xjmbb2 fbsfoh o2sm9j gwfmge up0m3w
+OK    console sans erreur
+

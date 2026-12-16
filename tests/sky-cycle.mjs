@@ -33,8 +33,8 @@ function skyColor(dir) {
   const wide = Math.max(0.5 + 0.5 * cosA, 0) ** 4, mid = Math.exp(-ang * ang / 0.28), near = Math.exp(-ang * ang / 0.05);
   col.addScaledVector(v(SU.uSunVeil), (0.4 * wide + 0.5 * mid + 0.35 * near) * (0.8 + 0.2 * Math.exp(-Math.max(el, 0) / 0.2)) * above);
   const sl = Math.hypot(sd.x, sd.z) || 1e-4;
-  const side = 0.5 + 0.5 * (h[0] * sd.x / sl + h[1] * sd.z / sl), warm = Math.max(side, 0) ** 1.6;
-  const e = Math.min(1, Math.max(0, Math.max(el, 0) / 0.22));
+  const side = 0.5 + 0.5 * (h[0] * sd.x / sl + h[1] * sd.z / sl), warm = Math.max(side, 0) ** 1.25;
+  const e = Math.min(1, Math.max(0, Math.max(el, 0) / 0.3));
   const grad = v(SU.uSkyLow).clone().lerp(v(SU.uSkyMid), sm(0, 0.4, e)).lerp(v(SU.uSkyHigh), sm(0.35, 1, e));
   const far = v(SU.uSkyHigh).clone().multiplyScalar(0.8).addScaledVector(v(SU.uSkyMid), 0.25);
   grad.copy(far.lerp(grad, warm)).multiplyScalar(0.4 + 0.6 * warm);

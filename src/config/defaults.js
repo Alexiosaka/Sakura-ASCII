@@ -10,7 +10,7 @@ export const DEFAULTS = {
   LINE_HEIGHT: 1.0,
   CELL_WIDTH: 0,
   SHAPES: { dot: [0.25, 0.38, 0.5, 0.62, 0.75], dotRows: 1, dash: [0.45, 0.7, 0.95], stroke: 0.28, sdfDots: true, longStroke: 1, byShape: false, fineRows: 2 },
-  PAINT: { strength: 0.35, night: 0.45, softness: 1, body: 0.32 },
+  PAINT: { strength: 0.35, night: 0.45, softness: 0.5, body: 0.32 },
   RAMP_BLOSSOM: [[' '], ['·'], ['∙'], ['•'], ['●'], ['⬤', '⬤', '⬤', '⬤', '⬤', '⬤', '⬤', '✧']],
   RAMP_WOOD: [[' '], ['.'], ["'"], [':'], ['!'], ['i'], ['|', 'l'], ['[', ']'], ['#']],
   RAMP_GRASS: [[' '], ['·'], ['╵'], ['∙'], ['│']],

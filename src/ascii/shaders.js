@@ -635,7 +635,8 @@ void main() {
   // corps (session 7 bis) : la couronne et le bois ont leur propre matière, une vraie couleur éclairée et opaque (le
   // fond doux d'avant, à 16 % du rose, valait à peine plus que le ciel : des ronds sur un voile, « vus à travers »)
   // (volume : le dessus éclairé des lobes monte, le dessous creuse ; la couleur de famille ne varie guère d'elle-même)
-  float k = uBody > 0.0 && (cat == 0 || cat == 1) ? uBody * mix(0.6, 1.08, smoothstep(0.12, 0.85, I)) : uPaintStrength * uPaintAmt[cat];
+  // (le bois, plus sombre que le rose, a un corps plus présent : l'écorce, ses sillons et ses lenticelles s'y lisent)
+  float k = uBody > 0.0 && (cat == 0 || cat == 1) ? uBody * (cat == 1 ? 1.9 : 1.0) * mix(0.6, 1.08, smoothstep(0.12, 0.85, I)) : uPaintStrength * uPaintAmt[cat];
   // le corps prend la couleur de l'heure (doré au couchant, bleuté la nuit) : il appartient à la scène, il n'est pas
   // posé dessus ; les ronds, eux, gardent le rose protégé
   if (uBody > 0.0 && (cat == 0 || cat == 1)) col = mix(col, col * uTint, 0.3); // (0,5 : saumon à l'aube)
@@ -866,6 +867,25 @@ float pickGlyph(vec4 st, vec4 st2) {
 // seuls cachés par un masque doux (solides proches flouté, reliefs) ; halo additif ; glyphes nets à la
 // résolution de l'écran, avec éblouissement près du soleil, liseré de contre-jour et pétales qui s'allument.
 // Le trait d'un glyphe solide garde sa couleur d'encre (posée sur le fond sombre) ; entre les traits, le ciel.
+// Trame fine des fleurs (session 7 ter) : un texel par rond (cases × rangées), intensité et couverture des fleurs lues
+// une fois dans le rendu de la scène (sous-échantillon sous le centre du rond). La passe finale n'en fait plus qu'une
+// lecture par pixel (le calcul par pixel faisait tomber le couchant sous pluie à 30 i/s en 1080p sur l'UHD 630).
+export const FINE_FRAG = /* glsl */ `
+uniform sampler2D tScene;     // scène : intensité, ton, éclat, couverture (sous-échantillons)
+uniform sampler2D tSceneCat;  // scène : poids des familles 0–3 (sous-échantillons)
+uniform float uSSf;
+uniform float uFineRows;
+uniform float uFineExpo;
+layout(location = 0) out highp vec4 oFine;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);                 // (colonne de case, rangée de ronds)
+  float row = float(p.y), rows = uFineRows;
+  ivec2 sq = ivec2(int((float(p.x) + 0.5) * uSSf), int((floor(row / rows) + (mod(row, rows) + 0.5) / rows) * uSSf));
+  vec4 sd = texelFetch(tScene, sq, 0);
+  float cover = texelFetch(tSceneCat, sq, 0).r * sd.a;
+  oFine = vec4(clamp(sd.r * uFineExpo, 0.0, 1.0), cover, 0.0, 1.0);
+}`;
+
 export const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D tState;
 uniform sampler2D tState2;
@@ -916,10 +936,7 @@ uniform float uBacklitCam;    // 0–1 : la caméra regarde vers la lumière (pl
 // trame fine des fleurs (session 7 bis) : plusieurs ronds par case, chacun éclairé par la fleur qu'il couvre (lue dans
 // le rendu de la scène, à la résolution des sous-échantillons) : l'arbre est plus fin que le décor
 uniform float uFineRows;      // ronds empilés par case (0 = un rond par case, comme avant)
-uniform sampler2D tScene;     // scène : intensité, ton, éclat, couverture (sous-échantillons)
-uniform sampler2D tSceneCat;  // scène : poids des familles 0–3 (sous-échantillons)
-uniform float uSSf;           // sous-échantillons par côté de case
-uniform float uFineExpo;      // exposition des fleurs (comme la passe d'état)
+uniform sampler2D tFine;      // trame fine : (intensité, couverture des fleurs) par rond (passe FINE_FRAG)
 uniform float uWarmGlyph;     // indice d'atlas du rond chaud (reflet), -1 = aucun
 uniform float uSdfMoon;       // 1 : ronds de la lune et des étoiles au rayon continu (la lune glisse sans saut)
 uniform vec3 uWarmColor;      // couleur des reflets chauds
@@ -1025,21 +1042,6 @@ void main() {
     // (la lumière des traits compte partout où le plancher s'applique : il ne joue plus qu'au bord). Mesuré sur les
     // captures sans arbre : une case de montagne vaut en moyenne 1,6 × sa matière (médiane ; 1,9 au 9e décile), de jour
     // comme au couchant ; au-delà, le bord de la couronne s'allume en anneau rose plus clair que ce qui est derrière
-    vec3 behindF = col + bd.rgb * uBackdrop * (0.9 + 0.3 * uStrokeLit);
-    // (le masque de bord tombe à 0 juste à l'extérieur de la silhouette, où le flou déborde : là, hors des cases
-    // couvertes, le plancher s'applique toujours)
-    // (et, hors des cases couvertes, partout où le fond doux s'amincit : sa couleur y est la plus sombre)
-    // Le poids du bord est lissé sur ~2 cases (4 prises du champ par case) : lu tel quel, il dessinait des anneaux et
-    // des plaques en escalier, calés sur la grille, entre le bord relevé et l'intérieur
-    vec2 cs = 1.0 / vec2(textureSize(tAirC, 0));
-    float bS = 0.25 * (texture(tAirC, uv + vec2(-0.9, -0.9) * cs).b + texture(tAirC, uv + vec2(0.9, -0.9) * cs).b
-                     + texture(tAirC, uv + vec2(-0.9, 0.9) * cs).b + texture(tAirC, uv + vec2(0.9, 0.9) * cs).b);
-    float floorW = max(1.0 - occF * min(bS, airP.b + 0.25), (1.0 - smoothstep(0.3, 0.6, pt.a)) * (1.0 - occF));
-    // intérieur : relevé vers une part du seul ciel (lisse : aucune forme de montagne), pas jusqu'à lui (la couronne
-    // reste plus soutenue que le ciel en contre-jour, sans rose délavé) ; bord : jusqu'à ce qui est derrière
-    // (sans le halo du soleil : la couronne n'y blanchit pas ; partout où la couronne ou le bois couvrent, qu'une
-    // montagne soit derrière ou non : sinon l'intérieur changeait au passage de la crête)
-    vec3 pcIn = mix(pc, notDarker(pc, sky.rgb * uInnerFloor), occF);
     if (uBodyOn > 0.5) {
       // corps opaque : le fond de chaque case est la matière de l'objet de devant ; silhouette nette, anticrénelée au
       // pixel (seuil de la couverture lissée), sans halo ni anneau relevé ; un trou montre l'arrière-plan tel quel.
@@ -1051,8 +1053,25 @@ void main() {
       float w = max(fwidth(pt.a) * 0.7, 0.03);
       float Ab = max(inner, smoothstep(0.5 - w, 0.5 + w, pt.a));
       col = mix(col, pc, mix(A, Ab, front)); // (le sol, devant rien, garde son fondu)
-    } else
-    col = mix(col, mix(pcIn, notDarker(pcIn, behindF), front * floorW), A);
+    } else {
+      // (voile d'avant, corps coupé : plancher de bord ; calculé seulement ici, 4 prises de moins par pixel)
+      vec3 behindF = col + bd.rgb * uBackdrop * (0.9 + 0.3 * uStrokeLit);
+      // (le masque de bord tombe à 0 juste à l'extérieur de la silhouette, où le flou déborde : là, hors des cases
+      // couvertes, le plancher s'applique toujours)
+      // (et, hors des cases couvertes, partout où le fond doux s'amincit : sa couleur y est la plus sombre)
+      // Le poids du bord est lissé sur ~2 cases (4 prises du champ par case) : lu tel quel, il dessinait des anneaux et
+      // des plaques en escalier, calés sur la grille, entre le bord relevé et l'intérieur
+      vec2 cs = 1.0 / vec2(textureSize(tAirC, 0));
+      float bS = 0.25 * (texture(tAirC, uv + vec2(-0.9, -0.9) * cs).b + texture(tAirC, uv + vec2(0.9, -0.9) * cs).b
+                       + texture(tAirC, uv + vec2(-0.9, 0.9) * cs).b + texture(tAirC, uv + vec2(0.9, 0.9) * cs).b);
+      float floorW = max(1.0 - occF * min(bS, airP.b + 0.25), (1.0 - smoothstep(0.3, 0.6, pt.a)) * (1.0 - occF));
+      // intérieur : relevé vers une part du seul ciel (lisse : aucune forme de montagne), pas jusqu'à lui (la couronne
+      // reste plus soutenue que le ciel en contre-jour, sans rose délavé) ; bord : jusqu'à ce qui est derrière
+      // (sans le halo du soleil : la couronne n'y blanchit pas ; partout où la couronne ou le bois couvrent, qu'une
+      // montagne soit derrière ou non : sinon l'intérieur changeait au passage de la crête)
+      vec3 pcIn = mix(pc, notDarker(pc, sky.rgb * uInnerFloor), occF);
+      col = mix(col, mix(pcIn, notDarker(pcIn, behindF), front * floorW), A);
+    }
   }
   // masque des rayons : solides proches, serré sur la silhouette (air par case, bilinéaire)
   vec4 airC = texture(tAirC, uv);
@@ -1092,26 +1111,19 @@ void main() {
     ivec2 src = cell; // case dont la forme couvre ce pixel
     bool longOn = uLongStroke > 1.001;
     float fineI = -1.0;
-    if (uFineRows > 0.5 && uSdfDots > 0.5 && int(st.y + 0.5) == 0 && (g >= 0.0 || st.x < 0.5)) {
+    // (une case vide porte la famille 0 par défaut : sans le test de couverture solide, la trame tournait sur tout
+    // l'écran et faisait tomber le couchant sous pluie à 30 i/s)
+    if (uFineRows > 0.5 && uSdfDots > 0.5 && int(st.y + 0.5) == 0 && (g >= 0.0 || st2.w > 0.1)) {
       // trame fine : uFineRows ronds par case, pas presque carré ; rayon et éclat de chacun pris sur les fleurs qu'il
       // couvre (moyenne des sous-échantillons de sa rangée) : continu, sans palier, sans case qui bascule
       vec2 pIn = vec2(inPx) + 0.5;
       float rowH = float(uCellPx.y) / uFineRows;
       float kr = min(floor(pIn.y / rowH), uFineRows - 1.0);
       vec2 c = vec2(0.5 * float(uCellPx.x), (kr + 0.5) * rowH);
-      int ss = int(uSSf + 0.5);
-      int qy = int((float(cell.y) + (kr + 0.5) / uFineRows) * uSSf);
-      float sI = 0.0, sW = 0.0;
-      for (int i = 0; i < 4; i++) {
-        if (i >= ss) break;
-        ivec2 q = ivec2(cell.x * ss + i, qy);
-        vec4 sd = texelFetch(tScene, q, 0);
-        float bw = texelFetch(tSceneCat, q, 0).r * sd.a;
-        sI += sd.r * bw; sW += bw;
-      }
-      float cover = sW / uSSf;
+      vec2 fd = texelFetch(tFine, ivec2(cell.x, cell.y * int(uFineRows + 0.5) + int(kr)), 0).rg;
+      float cover = fd.y;
       if (cover > 0.15) {
-        fineI = clamp(sI / sW * uFineExpo, 0.0, 1.0);
+        fineI = fd.x;
         float pitch = min(float(uCellPx.x), rowH);
         // (diamètre de 0,3 à 0,95 du pas : dans la lumière, les ronds se touchent presque et portent le modelé)
         float r = 0.5 * pitch * mix(0.3, 0.95, smoothstep(0.15, 0.9, fineI)) * smoothstep(0.15, 0.75, cover); // (fondu large : pas de rond qui naît d'un coup au bord d'une grappe)

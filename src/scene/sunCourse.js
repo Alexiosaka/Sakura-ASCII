@@ -22,11 +22,14 @@ export const SUN = {
 
 // Seuils en degrés de hauteur du soleil (réglage du cycle entier : tout le reste en découle)
 export const SKY_STEPS = {
-  night: [-1, -11.5],     // nuit : 0 au-dessus de −1°, 1 sous −11,5° (milieu au crépuscule civil, −6°)
+  night: [-2.5, -13.5],   // nuit : 0 au-dessus de −2,5°, 1 sous −13,5° (milieu vers −8° : le couchant survit au soleil)
   glow: [14, 4],          // aube / couchant : naît sous 14°, plein sous 4° (puis la nuit le remplace)
   daylight: [-5.5, 5.5],  // lumière du jour sur la scène
 };
 
+// exposant de la course du soleil autour du coucher (1,4 = comme le matin) : plus haut, le soleil s'attarde près de
+// l'horizon et le couchant dure plus longtemps (session 7 ter, demande de l'utilisateur)
+const EVENING = 2.2;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const wrap1 = (x) => ((x % 1) + 1) % 1;
 
@@ -48,12 +51,13 @@ export function sunPosition(day, o = {}) {
   let el, az, up, u;
   if (d < DAY_LEN) {
     u = d / DAY_LEN; up = true;
-    // le soleil s'attarde près de l'horizon (sin^1,4 : pente nulle à l'horizon, comme la nuit)
-    el = SUN.elMax * Math.pow(Math.sin(Math.PI * u), 1.4);
+    // le soleil s'attarde près de l'horizon (sin^1,4 : pente nulle à l'horizon, comme la nuit) ; le soir, plus encore
+    // (exposant qui monte jusqu'à EVENING : le couchant dure plus longtemps, le matin ne change pas)
+    el = SUN.elMax * Math.pow(Math.sin(Math.PI * u), 1.4 + (EVENING - 1.4) * smooth(0.5, 1, u));
     az = SUN.riseAz + SPAN * (1 - Math.pow(1 - u, 2.2));
   } else {
     u = (d - DAY_LEN) / NIGHT_LEN; up = false;
-    el = SUN.elMin * Math.pow(Math.sin(Math.PI * u), 1.4);
+    el = SUN.elMin * Math.pow(Math.sin(Math.PI * u), 1.4 + (EVENING - 1.4) * (1 - smooth(0, 0.5, u)));
     az = SUN.setAz + BACK * (GA * u * u + GB * u * u * u);
   }
   o.el = el; o.az = az; o.up = up; o.u = u;

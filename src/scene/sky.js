@@ -194,8 +194,9 @@ vec4 skyColor(vec3 dir) {
   // couchant : dégradé selon la hauteur, chaud et intense côté soleil, violet et sombre à l'opposé
   vec2 sh = uSunDir.xz / max(length(uSunDir.xz), 1e-4);
   float side = 0.5 + 0.5 * dot(h, sh);
-  float warm = pow(max(side, 0.0), 1.6); // base bornée : pow d'un négatif (arrondi, point anti-solaire) donnerait NaN
-  float e = clamp(max(el, 0.0) / 0.22, 0.0, 1.0);
+  float warm = pow(max(side, 0.0), 1.25); // base bornée : pow d'un négatif (arrondi, point anti-solaire) donnerait NaN
+  // (session 7 ter : le dégradé monte plus haut, 0,3 rad au lieu de 0,22, et le côté chaud s'élargit)
+  float e = clamp(max(el, 0.0) / 0.3, 0.0, 1.0);
   vec3 grad = mix(uSkyLow, uSkyMid, smoothstep(0.0, 0.4, e));
   grad = mix(grad, uSkyHigh, smoothstep(0.35, 1.0, e));
   grad = mix(uSkyHigh * 0.8 + uSkyMid * 0.25, grad, warm) * mix(0.4, 1.0, warm);
@@ -364,7 +365,7 @@ export function createSky(U, cfg) {
   const GLOW = {
     dawn: new THREE.Vector3(0.2, 0.1, 0.075),
     day: new THREE.Vector3(0.03, 0.042, 0.06),
-    dusk: new THREE.Vector3(0.23, 0.11, 0.035),
+    dusk: new THREE.Vector3(0.3, 0.13, 0.04),
     night: new THREE.Vector3(0.018, 0.03, 0.07),
   };
   // lumière du ciel reçue par le paysage lointain
@@ -448,12 +449,13 @@ export function createSky(U, cfg) {
     const low = 1 - smooth(0.12, 0.3, sunEl); // le cœur du soleil n'existe que bas sur l'horizon
     // l'aube garde un ciel plus léger que le couchant (le soleil se lève derrière la vue de départ)
     const dk = (w.dusk + 0.45 * w.dawn) * S.sunset;
-    skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.36 * dk * low * smooth(-0.07, -0.005, sunEl));
+    skyU.uSunCore.value.copy(sunCore).multiplyScalar(0.44 * dk * low * smooth(-0.07, -0.005, sunEl));
     // le dégradé se renforce quand le soleil descend, et survit un peu au coucher (rémanence)
     const grad = dk * (0.55 + 0.45 * (1 - smooth(0.0, 0.25, sunEl)));
-    skyU.uSkyLow.value.copy(skyLow).multiplyScalar(0.42 * grad);
-    skyU.uSkyMid.value.copy(skyMid).multiplyScalar(0.3 * grad);
-    skyU.uSkyHigh.value.copy(skyHigh).multiplyScalar(0.32 * grad);
+    // (session 7 ter : couchant plus intense, × 1,35 environ ; le haut du ciel prend davantage sa part)
+    skyU.uSkyLow.value.copy(skyLow).multiplyScalar(0.56 * grad);
+    skyU.uSkyMid.value.copy(skyMid).multiplyScalar(0.42 * grad);
+    skyU.uSkyHigh.value.copy(skyHigh).multiplyScalar(0.46 * grad);
     skyU.uGlare.value.set(0.35 * S.sun * w.day * high, 0.9 * dk * low * sunUp);
     local.uDusk.value = glowAmt;
     local.uSunDir.value.copy(sunDir);
@@ -470,7 +472,7 @@ export function createSky(U, cfg) {
     const lowSun = dk * low * sunUp;
     // rayons crépusculaires : surtout quand le soleil passe derrière les crêtes, et un peu après le coucher
     const behind = 0.35 + 0.65 * smooth(0.06, -0.01, sunEl);
-    out.rays.copy(backlight).multiplyScalar(0.075 * S.rays * dk * behind * smooth(-0.09, -0.02, sunEl));
+    out.rays.copy(backlight).multiplyScalar(0.09 * S.rays * dk * behind * smooth(-0.09, -0.02, sunEl));
     out.glare.copy(sunVeil).multiplyScalar(0.06 * S.sun * w.day * high).addScaledVector(sunCore, 0.1 * lowSun);
     out.backlight.copy(backlight).multiplyScalar(1.15 * lowSun);
     out.petalSpark = 0.9 * lowSun;

@@ -42,7 +42,7 @@ window.SAKURA_CONFIG = {
   PAINT: {
     strength: 0.35,                 // force du fond (0 = formes sur le ciel, comme avant ; 1 = très présent)
     night: 0.45,                    // la nuit, la force est multipliée par ceci (la nuit reste sombre)
-    softness: 1,                    // flou du fond, en sous-échantillons (0 = net)
+    softness: 0.5,                  // flou du fond, en sous-échantillons (0 = net ; 1 avant la session 7 ter)
     body: 0.32,                     // corps de la couronne et du bois : matière opaque, éclairée (0 = voile d'avant)
   },
 

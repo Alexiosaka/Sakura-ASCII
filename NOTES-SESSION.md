@@ -15,6 +15,26 @@ Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pi
   mais ils restaient dans l'état et y basculaient au vent (une case `·`/`∙` puis une case de contour clignotaient à
   chaque passage, de jour). En trame fine (`uFineRowsS`) : palier figé à « présent », pas de mode contour ; le halo des
   fleurs suit leur couverture, plus leur palier. `stability` : 0 case qui clignote (2 passages après correctif).
+- **Couchant plus long et plus intense** (demande de l'utilisateur) : le soir, le soleil s'attarde près de l'horizon
+  (exposant de la course 1,4 → 2,2 autour du coucher, `EVENING` dans `sunCourse.js` ; le matin ne change pas) ; la
+  nuit commence plus bas (`SKY_STEPS.night` −2,5° → −13,5°) : moment fort (couchant > 0,5, soleil < 6°) 22,5 → 36 s à
+  × 1. Dégradé × 1,35, monte plus haut (0,3 rad au lieu de 0,22), côté chaud plus large (exposant 1,25) ; cœur du
+  soleil, lueur d'horizon et rayons renforcés. Touche N : « crépuscule » à 8° (le dégradé est là). Séquences :
+  `shots/session7/couchant/sequence-long.png` ; vidéo `shots/session7/videos/couchant-x8-fixe.webm`.
+- **Détail** : écorce (sillons en crête, lenticelles fines, crêtes éclairées, `treeMesh.js`), corps du bois × 1,9
+  (l'écorce se lit dans la matière) ; chaque fleur se détache (cœur éclairé, pourtour sombre) ; fond doux moins flou
+  (`PAINT.softness` 0,5). Planches `shots/session7/detail/`.
+- **Perf** : la trame fine coûtait au couchant (calcul par pixel, et sur tout l'écran : une case vide porte la famille
+  0). Passe dédiée `FINE_FRAG` (un texel par rond, `fineRT`), limitée aux cases non vides ; l'ancien plancher de bord
+  n'est plus calculé quand le corps est actif ; `tStroke` compilé seulement avec les traits longs (limite de 16
+  textures). Mesure alternée avec la session 6 (même fenêtre de temps) : 16,8 ms au 95e centile partout, 3 passages
+  sur 3, pour les deux. Dans la batterie complète lancée juste après (`mesures-finales-ter.txt`), tout est à 33 ms, y
+  compris au calme de jour : la machine décroche par moments (même la session 6 l'a fait une fois) ; à remesurer.
+- **Validé par l'utilisateur** (16 décembre 2026) : corps opaque, trame fine, grappes, écorce, couchant.
+- Batterie `mesures-finales-ter.txt` : 0 case qui clignote (9 / 9), traînée 0, fourmillement 3×3 jour 7,17 / 5,59,
+  couchant 6,67 / 5,52, nuit 7,8 / 6,77 ; tronc à 120 images 0,26-0,30 dans un passage par moment ; occlusion 13 / 18
+  (1 à 2 cases intérieures sur ~600 changent dans les vues « ciel ») ; contours de jour 5,7-7,1 % (corps du bois plus
+  clair, rose plus profond que les traits clairs des montagnes) ; `cycle` vert.
 - La perf est revenue à 60 i/s sur la machine (16,7 ms de médiane ; le plafond à 18,3 ms de l'après-midi a disparu).
 - Batterie complète avant correctif de clignotement : `shots/session7/mesures-grappes.txt` (occlusion : 1 à 2 cases
   intérieures sur ~600 changent sans relief dans 5 vues sur 18 : couronne plus ajourée).

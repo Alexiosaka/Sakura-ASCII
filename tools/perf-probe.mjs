@@ -24,7 +24,8 @@ for (let i = 0; i < 16; i++) { await page.mouse.click(1920 * (0.08 + 0.04 * (i %
 res.pluie = await fps();
 res.petales = await page.evaluate(() => __sakura.stats.petals);
 await page.evaluate(() => { __sakura.petalsEnabled = false; __sakura.petals.clear(); });
-const toggles = await page.evaluate(() => Object.keys(__sakura.debug || {}));
+// (seulement les interrupteurs marche / arrêt : pas les lectures ni les réglages à valeur)
+const toggles = await page.evaluate(() => Object.keys(__sakura.debug || {}).filter((k) => !['stab', 'grille', 'fond', 'raysRuns'].includes(k) && typeof Object.getOwnPropertyDescriptor(__sakura.debug, k).value === 'function'));
 for (const k of toggles) {
   await page.evaluate((k) => __sakura.debug[k](false), k);
   await page.waitForTimeout(300);

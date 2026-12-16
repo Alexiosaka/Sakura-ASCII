@@ -81,6 +81,13 @@ void main() {
   vec2 bark = vec2(vU * 6.2831 * max(vR, 0.02) / 0.07, vPath / 0.2);
   float fiber = vnoise(bark) * 0.65 + vnoise(bark * 2.1 + 7.3) * 0.35;
   I *= 0.84 + 0.3 * fiber;
+  // session 7 ter : écorce plus détaillée — sillons sombres le long de la branche (bruit en crête, étiré), crêtes
+  // éclairées, lenticelles plus marquées et plus fines sur le tronc ; tout est ancré sur l'écorce (aucun scintillement)
+  vec2 bk = vec2(vU * 6.2831 * max(vR, 0.03) / 0.045, vPath / 0.35);
+  float ridge = 1.0 - abs(2.0 * vnoise(bk + 1.7) - 1.0);          // 1 sur la crête, 0 dans le sillon
+  float furrow = smoothstep(0.35, 0.05, ridge) * smoothstep(0.03, 0.08, vR); // sillons sur les branches épaisses
+  float lent = smoothstep(0.55, 0.9, sin(vPath * 58.0 + vnoise(bk * 0.7) * 2.5)) * smoothstep(0.04, 0.1, vR);
+  I *= (1.0 - 0.45 * furrow) * (1.0 - 0.25 * lent) * (0.92 + 0.16 * ridge);
   // motif (variante de glyphe) ancré sur l'écorce, à l'échelle d'une case environ
   float pat = smoothstep(0.3, 0.7, vnoise(vec2(vU * 6.2831 * max(vR, 0.02), vPath) / 0.1 + 3.1));
   asciiExtra(vDir, 1.0, pat, 0.0);

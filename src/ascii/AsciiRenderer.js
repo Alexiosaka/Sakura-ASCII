@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { buildGlyphAtlas } from './glyphAtlas.js';
 import {
   FULLSCREEN_VERT, DOWNSAMPLE_FRAG, STATE_FRAG, GLOW_SRC_FRAG, GLOW_H_FRAG, GLOW_V_FRAG, COMPOSITE_FRAG, PROBE_FRAG,
-  RAYS_FRAG, PAINT_FRAG, STROKE_FRAG, DEFAULT_SKY_GLSL, skyFrag,
+  RAYS_FRAG, PAINT_FRAG, STROKE_FRAG, FINE_FRAG, DEFAULT_SKY_GLSL, skyFrag,
   CATS, MAX_LEVELS, MAX_VARIANTS, ORIENTED_GLYPHS, CONTOUR_GLYPHS,
 } from './shaders.js';
 
@@ -237,9 +237,11 @@ export class AsciiRenderer {
       uSdfDots: { value: O.shapes.sdfDots ? 1 : 0 }, uDotRows: { value: O.shapes.dotRows },
       uDotSize: { value: new THREE.Vector2(O.shapes.dot[0], O.shapes.dot[O.shapes.dot.length - 1]) },
       uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 }, uInnerFloor: { value: O.innerFloor ?? 0.5 }, uBodyOn: { value: (O.body ?? 0) > 0 ? 1 : 0 }, uBacklitCam: { value: 0 },
-      uFineRows: { value: O.shapes.fineRows ?? 0 }, tScene: { value: null }, tSceneCat: { value: null }, uSSf: { value: 2 }, uFineExpo: { value: 1 },
+      uFineRows: { value: O.shapes.fineRows ?? 0 }, tFine: { value: null },
       uWarmColor: { value: hexToVec3(O.warmColor) }, uSdfMoon: { value: O.sdfMoon ? 1 : 0 },
     });
+    this.fine = new Pass(FINE_FRAG, { tScene: { value: null }, tSceneCat: { value: null }, uSSf: { value: 2 },
+      uFineRows: { value: Math.max(1, O.shapes.fineRows ?? 0) }, uFineExpo: { value: 1 } });
     this.stroke = new Pass(STROKE_FRAG, { tState: { value: null }, tState2: { value: null }, tCellExtra: { value: null }, uGrid: gridI });
     this.rays = new Pass(RAYS_FRAG, { tAir: { value: null }, uSunUV: this.composite.uniforms.uSunUV, uAspect: { value: 1 }, uGrid: gridI });
     this.sunDir = new THREE.Vector3(0, -1, 0); // direction du soleil (monde), pour les rayons
@@ -487,7 +489,7 @@ export class AsciiRenderer {
   /** Taille d'une case en px CSS. */
   get cellCss() { return { w: this.atlas.cellW / this.dpr, h: this.atlas.cellH / this.dpr }; }
 
-  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT, this.backdropRT, this.paintRT, this.strokeRT]; }
+  _targets() { return [this.sceneRT, this.cellRT, this.stateA, this.stateB, this.glowS, this.glowA, this.glowB, this.probeRT, this.skyRT, this.raysRT, this.backdropRT, this.paintRT, this.strokeRT, this.fineRT]; }
 
   _allocTargets() {
     const ss = this.o.supersample;
@@ -508,6 +510,7 @@ export class AsciiRenderer {
     // fond doux : 8 bits, filtrage linéaire, à la résolution des sous-échantillons
     this.paintRT = makeTarget(cols * ss, rows * ss, { type: THREE.UnsignedByteType, filter: THREE.LinearFilter });
     this.strokeRT = makeTarget(cols, rows, { type: THREE.UnsignedByteType }); // traits longs : résumé par case
+    this.fineRT = makeTarget(cols, rows * Math.max(1, this.o.shapes.fineRows ?? 0)); // trame fine : un texel par rond
     this.down.uniforms.uSS.value = ss;
     this.down.uniforms.uSrcSize.value = [cols * ss, rows * ss];
     const du = this.depthUniforms;
@@ -639,8 +642,13 @@ export class AsciiRenderer {
     }
     c.tStroke.value = this.strokeRT.texture;
     c.tCellCat.value = this.cellRT.textures[1]; c.tMoment.value = this.cellRT.textures[5]; c.tCellExtra.value = this.cellRT.textures[4];
-    c.tScene.value = this.sceneRT.textures[0]; c.tSceneCat.value = this.sceneRT.textures[1];
-    c.uSSf.value = this.o.supersample; c.uFineExpo.value = this.state.uniforms.uExposure.value * this.state.uniforms.uExpo.value[0];
+    if ((this.o.shapes.fineRows ?? 0) > 0) {
+      const fu = this.fine.uniforms;
+      fu.tScene.value = this.sceneRT.textures[0]; fu.tSceneCat.value = this.sceneRT.textures[1];
+      fu.uSSf.value = this.o.supersample; fu.uFineExpo.value = this.state.uniforms.uExposure.value * this.state.uniforms.uExpo.value[0];
+      this.fine.render(r, this.fineRT);
+    }
+    c.tFine.value = this.fineRT.texture;
     this.composite.render(r, null);
 
     r.setRenderTarget(prevTarget);

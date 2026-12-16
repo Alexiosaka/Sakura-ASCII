@@ -101,6 +101,8 @@ void main() {
   // session 7 bis : grain à l'échelle des fleurs bien plus marqué (la grappe lisse donnait des « boules ») : fleurs
   // claires et creux entre elles, ancrés sur la fleur au repos (aucun scintillement)
   float floret = vnoise(q / 0.045 + 2.1);
+  // chaque fleur se détache de ses voisines : cœur éclairé, pourtour plus sombre (session 7 ter)
+  I *= mix(0.62, 1.06, smoothstep(0.05, 0.75, dot(normalize(vNf), V)));
   I *= 0.82 + 0.2 * grain + 0.3 * smoothstep(0.25, 0.85, floret) - 0.08;
   asciiExtra(vec2(1.0, 0.0), 0.0, smoothstep(0.3, 0.7, vnoise(q / 0.1 + 1.3)), 0.0);
   asciiOutX(I, vTone, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), vCov, vFlash);

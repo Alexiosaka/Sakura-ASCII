@@ -13,11 +13,11 @@ export const BLOOM_PHASES = [
 // Phases du jour (touche N), lues sur la hauteur du soleil (src/scene/sunCourse.js) : chaque phase commence quand
 // le soleil passe un seuil, en montant ou en descendant ; l'aube commence avant le passage 1 → 0 du cycle.
 //  aube : le soleil remonte à −11,5° (la nuit commence à pâlir) ; jour : il dépasse 14° (fin de l'aube) ;
-//  crépuscule : il redescend sous 14° (le couchant naît) ; nuit : il passe −8° (la nuit domine).
+//  crépuscule : il redescend sous 8° (le dégradé du couchant est là) ; nuit : il passe −8° (la nuit domine).
 export const DAY_PHASES = [
   { name: 'aube', start: dayAtElevation(SKY_STEPS.night[1], true) },
   { name: 'jour', start: dayAtElevation(SKY_STEPS.glow[0], true) },
-  { name: 'crépuscule', start: dayAtElevation(SKY_STEPS.glow[0], false) },
+  { name: 'crépuscule', start: dayAtElevation(8, false) },
   { name: 'nuit', start: dayAtElevation(-8, false) },
 ];
 
