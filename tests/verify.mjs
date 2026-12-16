@@ -856,6 +856,115 @@ try {
     report('le matin ne revient pas vers la nuit (luminosité ≤ 1 niveau sous son maximum)', back <= 1, `recul ${back.toFixed(2)} au jour ${backAt}`);
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
+  } else if (mode === 'occlusion') {
+    // Session 7 : z-buffer de la couronne et du bois. (1) Grille : dans les cases où les fleurs et le bois couvrent au
+    // moins le seuil, aucune famille de derrière (lumières du ciel 3, roche 4, tapis 5, plaine 6, brume 7, nuages 8)
+    // n'est affichée, sur 40 images avec le vent (cases suivies une image sur deux). (2) Image : scène figée, capture F,
+    // puis la même sans les reliefs ni les nuages (B) ; dans les cases couvertes dont les 7 × 7 voisines le sont aussi
+    // (hors de la bande de bord, ~2,5 cases, où la règle « rien de plus sombre que derrière » relève la couronne vers ce
+    // qui est derrière, et hors du halo), la case ne doit pas changer (on ne devine pas le relief à travers la couronne).
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.autoQuality = false; __sakura.petalsEnabled = false; __sakura.petals.clear(); });
+    await page.waitForTimeout(2500);
+    await hideUi(page);
+    const only = args[1] && !args[1].startsWith('--') ? args[1].split(',') : null;
+    const BEHIND = [3, 4, 5, 6, 7, 8];
+    let totalBad = 0, totalCov = 0;
+    const lines = [];
+    for (const [name, day, az, polar] of [['départ jour', 0.25, 20, 78], ['départ couchant', 0.5, 20, 78], ['départ nuit', 0.78, 20, 78],
+      ['ciel jour', 0.25, 20, 86], ['ciel couchant', 0.5, 20, 86], ['contre-jour', 0.48, 'sun', 84]]) {
+      if (only && !only.some((o) => name.includes(o))) continue;
+      await page.evaluate(([d, a, p]) => { __sakura.freeze(false); __sakura.cycles.day = d; __sakura.view(a === 'sun' ? __sakura.sunCameraAz() : a, p); }, [day, az, polar]);
+      await page.waitForTimeout(2500);
+      const g = await page.evaluate(async (BEHIND) => {
+        let bad = 0, cov = 0, frames = 0;
+        const ex = [];
+        for (let f = 0; f < 40; f++) {
+          await __sakura.nextFrame(); await __sakura.nextFrame();
+          const R = __sakura.readCells(), F = __sakura.readFrontCells();
+          for (let k = 0; k < R.cat.length; k++) {
+            if (F.flower[k] + F.wood[k] < F.threshold) continue;
+            cov++;
+            if (BEHIND.includes(R.cat[k]) && R.glyph[k]) { bad++; if (ex.length < 4) ex.push(`${k}:${R.cat[k]}`); }
+          }
+          frames++;
+        }
+        return { bad, cov: cov / frames, frames, ex };
+      }, BEHIND);
+      totalBad += g.bad; totalCov += g.cov;
+      // image : avec / sans reliefs ni nuages, scène figée
+      await page.evaluate(() => __sakura.freeze(true));
+      const settle = () => page.evaluate(async () => { for (let i = 0; i < 25; i++) await __sakura.nextFrame(); });
+      await settle();
+      const shotF = (await page.screenshot()).toString('base64');
+      const front = await page.evaluate(() => { const F = __sakura.readFrontCells(), R = __sakura.readCells(); return { f: Array.from(F.flower), w: Array.from(F.wood), t: F.threshold, g: Array.from(R.glyph) }; });
+      await page.evaluate(() => { __sakura.debug.reliefs(false); __sakura.debug.nuages(false); });
+      await settle();
+      const shotB = (await page.screenshot()).toString('base64');
+      front.gB = await page.evaluate(() => Array.from(__sakura.readCells().glyph));
+      await page.evaluate(() => { __sakura.debug.reliefs(true); __sakura.debug.nuages(true); __sakura.freeze(false); });
+      if (args.includes('--dump')) {
+        const tag = name.replace(/[^a-z]+/gi, '-');
+        fs.mkdirSync(OUT, { recursive: true });
+        fs.writeFileSync(path.join(OUT, `occlusion-${tag}-F.png`), Buffer.from(shotF, 'base64'));
+        fs.writeFileSync(path.join(OUT, `occlusion-${tag}-B.png`), Buffer.from(shotB, 'base64'));
+      }
+      const im = await page.evaluate(async ([shotF, shotB, FR]) => {
+        const cvs = document.getElementById('view');
+        const dpr = cvs.width / cvs.clientWidth;
+        const G = __sakura.debug.grille();
+        const decode = async (b64) => {
+          const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+          const cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+          const g = cv.getContext('2d'); g.drawImage(bmp, 0, 0);
+          return { px: g.getImageData(0, 0, bmp.width, bmp.height).data, w: bmp.width };
+        };
+        const r = cvs.getBoundingClientRect();
+        const lumCells = (img) => {
+          const L = new Float32Array(G.cols * G.rows);
+          for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++) {
+            let s = 0, n = 0;
+            for (let j = 0; j < G.ch; j++) {
+              const y = Math.round(r.top + (cvs.height - 1 - (G.oy + row * G.ch + j)) / dpr);
+              for (let i = 0; i < G.cw; i++) {
+                const x = Math.round(r.left + (G.ox + col * G.cw + i) / dpr), k = (y * img.w + x) * 4;
+                s += 0.2126 * img.px[k] + 0.7152 * img.px[k + 1] + 0.0722 * img.px[k + 2]; n++;
+              }
+            }
+            L[row * G.cols + col] = s / n;
+          }
+          return L;
+        };
+        const LF = lumCells(await decode(shotF)), LB = lumCells(await decode(shotB));
+        const covd = (c, rr) => (c < 0 || rr < 0 || c >= G.cols || rr >= G.rows ? false : FR.f[rr * G.cols + c] + FR.w[rr * G.cols + c] >= FR.t);
+        let n = 0, changed = 0, worst = 0, glyphOnly = 0;
+        const ex = [];
+        for (let row = 0; row < G.rows; row++) for (let col = 0; col < G.cols; col++) {
+          let inner = true;
+          for (let j = -3; j <= 3 && inner; j++) for (let i = -3; i <= 3; i++) if (!covd(col + i, row + j)) { inner = false; break; }
+          if (!inner) continue;
+          const d = Math.abs(LF[row * G.cols + col] - LB[row * G.cols + col]);
+          // une case dont le glyphe lui-même change (contour de la couronne tourné vers un trou devenu ciel, rond suivi
+          // dans le temps) n'est pas de la transparence : comptée à part
+          const k = row * G.cols + col;
+          if (FR.g[k] !== FR.gB[k]) { if (d > 3) glyphOnly++; continue; }
+          n++; if (d > 3) { changed++; if (ex.length < 6) ex.push([col, G.rows - 1 - row, +d.toFixed(1)]); } worst = Math.max(worst, d);
+        }
+        return { n, changed, worst, ex, glyphOnly };
+      }, [shotF, shotB, front]);
+      const line = `${name.padEnd(16)} cases couvertes (≥ ${front.t}) : ${g.cov.toFixed(0)} par image ; famille de derrière affichée : ${g.bad} sur ${g.frames} images${g.ex.length ? ' (' + g.ex.join(' ') + ')' : ''} ; ` +
+        `image sans reliefs ni nuages : ${im.changed} / ${im.n} cases intérieures changent de plus de 3 niveaux (pire ${im.worst.toFixed(1)})` +
+        (im.ex.length ? ` ; ex. (colonne, ligne depuis le haut, écart) ${im.ex.map((e) => e.join(',')).join(' ')}` : '') +
+        ` ; glyphe changé (hors mesure) : ${im.glyphOnly}`;
+      console.log('  ' + line);
+      lines.push(line);
+      report(`${name} : z-buffer de la couronne et du bois (0 case de derrière, intérieur inchangé sans relief)`, g.bad === 0 && im.changed === 0, `${g.bad} cases ; ${im.changed} / ${im.n}`);
+    }
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, 'occlusion.txt'), lines.join('\n') + '\n');
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
   } else if (mode === 'contours') {
     // Contours sombres (session 6) : règle « rien ne dessine plus sombre que ce qui est derrière ». Scène figée,
     // pétales en vol ; image F, puis la même sans l'arbre ni les pétales (image B, le fond voisin). Dans une bande

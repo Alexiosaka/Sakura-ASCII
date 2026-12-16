@@ -41,6 +41,83 @@ poids 31,7, ciel 27,7, lumière 46,1, direction 36 rad). `node tests/verify.mjs 
 figée, de 0,86 à 0,2 par pas de 0,002 (`shots/verify/cycle-matin.csv`) : pire pas 1,16 niveau, passage 1 → 0 0,46
 (voisins 0,38 à 0,49), recul 0,43 (vers 0,196, en plein jour).
 
+### Étape 2 : couronne opaque, z-buffer (fait)
+**Cause** (vérifiée sur la vue de départ ; `shots/session7/occlusion/avant-*.png`) : trois fuites. (a) Passe d'état :
+une case de fleurs au palier vide passait à la famille de derrière (≥ 15 %) : hachures de roche dans la couronne.
+(b) Passe finale : le fond doux, semi-transparent (opacité = couverture locale), laissait passer ciel et montagne, et
+son plancher « pas plus sombre » était pris pixel par pixel sur ce qui est derrière : en contre-jour, la silhouette
+de la montagne se lisait dans la couronne. (c) L'intensité d'une case mêlait celle des fleurs et de la montagne vue
+entre deux grappes : la taille des ronds changeait selon le fond.
+**Correctif** (`shaders.js`, `AsciiRenderer.js` ; seuil `occlusion` 0,5 dans les options du rendu) :
+- **État** : `frontCov` = couverture fleurs + bois ; au-delà de 0,5 (0,4 si la case était déjà au devant), la case ne
+  peut afficher ni lumières du ciel, roche, tapis, plaine, brume, nuages (l'herbe peut être devant le tronc) ; ni la
+  mémoire ni la règle « famille de derrière » ne peuvent l'y mettre. Intensité : celle des seuls fleurs et bois
+  (`DOWNSAMPLE_FRAG` → `tMoment.zw`, canaux libres).
+- **Halo / air** (`GLOW_SRC_FRAG`, `tAirC` bilinéaire) : `a` = case couverte (z-buffer), `b` = intérieur dense
+  (couverture minimale des 3 × 3 voisines ; le canal « nuages » n'était lu nulle part).
+- **Passe finale** : fond doux opaque dans les cases couvertes (couleur prise un peu plus loin là où il s'amincit :
+  lue à faible couverture en 8 bits, elle tombait au noir) ; ailleurs, opacité franche (seuil adouci de la
+  couverture) : un vrai trou montre l'arrière-plan sans voile. Plancher « rien de plus sombre » : sur la bande de
+  bord seulement (poids lissé sur ~2 cases, 4 prises : lu tel quel il dessinait des anneaux et plaques en escalier),
+  vers la matière des montagnes + leurs traits (une case de montagne vaut 1,6 × sa matière en médiane, 1,9 au 9e
+  décile : facteur 0,9 + 0,3 × `uStrokeLit`) ; à l'intérieur, vers 0,5 × le ciel seul (`uInnerFloor`, lisse, sans halo
+  du soleil, que la montagne soit derrière ou non). Lumière du soleil bas : ajoutée au fond avant le fond doux
+  (cachée par les reliefs et par le fond doux opaque) au lieu d'un masque autour des solides, qui assombrissait le
+  ciel au bord de la couronne (liseré sombre en contre-jour). Voile de brume coupé devant la couronne et le bois.
+- **Contre-jour** : intérieur plus soutenu que le ciel, ronds nets, bord légèrement relevé ; plus de rose délavé ni
+  de silhouette de montagne. À juger : `shots/session7/occlusion/planche-occlusion.png` (avant / après, ×2).
+**Mesure** `node tests/verify.mjs occlusion [--dump]` : 6 vues (départ jour / couchant / nuit, ciel jour / couchant,
+contre-jour) ; (1) 40 images avec le vent : 0 case couverte (≥ 0,5) qui affiche une famille de derrière ; (2) scène
+figée, image sans reliefs ni nuages : 0 case intérieure (7 × 7 voisines couvertes : hors bande de bord, où la règle
+relève exprès la couronne vers ce qui est derrière) qui change de plus de 3 niveaux (cases au glyphe changé comptées à
+part : 0 à 2). Sonde `readFrontCells` (mode 5 de la sonde).
+Outils : `tools/occlusion-zoom.mjs` (captures), `tools/session7-sheets.py` (planche), `tools/session7-measures.mjs`
+(batterie). Fins de ligne : CRLF gardé (`shaders.js`, `AsciiRenderer.js`, `main.js`, `verify.mjs`) ; attention,
+`sed -i` de Git Bash convertit en LF.
+
+### Étape 3 : marge de perf au couchant (non faite)
+La perf 1080p mesurée aujourd'hui est plafonnée à **18,3 ms** de médiane partout, y compris au calme de jour et **avec
+le HTML de la fin de session 6** (18,3 / 18,4 ms, mêmes conditions, sur secteur) : la cadence du navigateur headless
+ou de la machine a changé depuis le 9 décembre (16,8 ms alors). Impossible de mesurer une marge sous ce plafond ;
+nouveau = ancien à 0,1 ms près. La piste (fond doux à la résolution des cases) reste à faire, à remesurer quand la
+cadence de 60 i/s sera retrouvée (ou avec un minuteur GPU, `EXT_disjoint_timer_query_webgl2`).
+
+### Vidéo de l'aube
+`shots/session7/aube/aube-x8-fixe.webm` : vue de départ, caméra fixe, cycle × 8 de 0,93 (nuit) à ≈ 0,15 (jour),
+6,5 s (`node tools/afk-video.mjs sakura-ascii.html <sortie> --day 0.93 --fixed 6.5 --speed 8 --seconds 0`) ;
+planche `aube-planche.png`. L'enregistreur headless capture à 25 i/s, irrégulièrement.
+
+### Mesures finales session 7 (1600×900 pour la stabilité, 1080p pour la perf ; Edge headless, UHD 630, sur secteur ;
+3 passages : pire / moyenne) — `shots/session7/mesures-finales.txt`
+| | jour | couchant | nuit | session 6 (j / c / n, pire / moyenne) |
+|---|---|---|---|---|
+| fourmillement 3×3 (≤ 6) | 6,16 / 5,49 | 5,81 / 5,47 | 7,18 / 6,67 | 6,52/5,49 · 6,81/5,81 · 7,4/6,41 |
+| stricte centrée | 12,75 / 10,83 | 11,09 / 10,32 | 12,24 / 10,57 | 12,3/10,2 · 10,5/10,2 · 10,0/9,9 |
+| herbe 3×3 (≤ 8) | 6,74 / 5,4 | 7,08 / 5,61 | 10,27 / 8,72 | 7,7/5,3 · 8,9/6,6 · 10,4/8,5 |
+| fleurs / bois / roche 3×3 (moyenne) | 3,2 / 6,7 / 6,6 | 4,2 / **15,9** / 3,7 | 3,1 / 11,3 / 3,6 | 3,6/7,7/6,5 · 3,5/10,4/4,2 · 2,7/10,3/3,8 |
+| glissement à 6 images, pire (proche, sol, plaine, lointain) | 0,47 0,42 0,48 0,70 | 0,53 0,49 0,41 0,69 | 0,56 0,49 0,40 0,71 | tous ≥ 0,39 |
+| tronc à 120 images (S ≥ 0,3), pire / moyenne | **0,15** / 0,30 | 0,33 / 0,38 | **0,20** / 0,32 | 0,23/0,32 · 0,14/0,33 · 0,31/0,36 |
+| traînée | 0 | 0 | 0 | 0 |
+| caméra fixe : cases qui clignotent (3 passages) | 0 | 0 | 0 | 0 |
+| perf 1080p, p95 (3 passages, calme et pluie max) | 18,4 | 18,5-18,6 | — | 16,8 (cadence de la machine : voir étape 3) |
+| contours, bande de 2 cases (p99 ≤ 3) | **échec** 1,1-1,2 % (p99 3,1-3,5) | **échec** 2,0-2,9 % (p99 9,3-10,1) | ok | j 0,4 % ok · c 2,6 % échec |
+| occlusion (6 vues × 3) | ok | ok | ok | — |
+- Pulsation des ronds (jour, 3 passages) : caméra fixe |Δ| 0,002 / 0,001 px ; rotation 0,027 / 0,025 px, sauts ≥ 1 px
+  0,46 / 0,40 %. `npm test`, `cycle`, `palette`, `smoke`, `step6`, `a11y`, `config`, `controls`, `afk`, `seed`,
+  `seeds 6` : verts.
+- **Contours de jour** : la session 6 tenait 0,4 % en donnant les cases faibles du bord à la montagne (transparence,
+  désormais interdite) ; les cases restantes sont des bords devant des traits de montagne denses et clairs (une case
+  de montagne y vaut plus de 1,9 × sa matière). **Couchant** : un peu mieux qu'en session 6 (2,6 % → 2,0-2,9 %, p99
+  8,7 → 9-10). Aucun liseré sombre visible sur les zooms.
+
+#### Reste ouvert (session 7)
+- Contours au bord, devant des traits de montagne denses (jour 1,2 %, couchant 2-3 %) : il faudrait la lumière
+  réelle des traits cachés, case par case (la passe d'état peut la calculer : `drawnLum` de la roche ; il manque un
+  canal pour la passer à la passe finale).
+- Bois au couchant : 15,9 en moyenne (un passage à 29) contre 10,4 ; tronc à 120 images : un passage à 0,15 de jour.
+- Perf : cadence plafonnée à 18,3 ms aujourd'hui (ancien HTML compris) ; marge au couchant non mesurable.
+- Non vérifié : sensation réelle sur écran (headless), DPR 1,5 / 2, autre carte graphique.
+
 ### Étape 4 : dossiers de référence hors historique (fait)
 - `.gitignore` : `Référence/` et `shots/retours-utilisateur/` ; les 14 fichiers de `Référence/` déjà suivis sont
   retirés de l'index (`git rm --cached`, restés sur le disque). Ils restent dans les commits passés : les en sortir

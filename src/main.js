@@ -560,6 +560,8 @@ window.__sakura = {
   },
   /** tests : couverture brute des fleurs et de la famille affichée par case */
   readCoverCells: () => ascii.readCoverCells(),
+  /** tests (session 7) : couverture brute des fleurs et du bois par case, et seuil du z-buffer de la couronne */
+  readFrontCells: () => ascii.readFrontCells(),
   /** azimut de caméra (degrés) qui regarde vers le soleil, au moment courant du cycle */
   sunCameraAz: () => sky.sunCameraAz(cycles.day),
   /** position à l'écran (px CSS) de la direction du soleil (peut être hors cadre) */

@@ -3,6 +3,7 @@
 // puis seules les 5 s à pleine vitesse sont gardées (ffmpeg fourni avec Playwright, VP9 de haute qualité).
 //   node tools/afk-video.mjs <html> <sortie.webm> [--set 'k=v,…'] [--day 0.25] [--seconds 5]
 //        [--fixed n --speed s]   d'abord n s à caméra fixe, cycle jour/nuit en marche × s (la lune avance), puis la rotation
+//        (--seconds 0 : pas de rotation ; ex. l'aube : --day 0.93 --fixed 6 --speed 8 --seconds 0)
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -51,7 +52,8 @@ if (fixed > 0) {
   await page.evaluate((s) => { __sakura.cycles.speed = s; __sakura.cycles.paused = false; }, +opt('--speed', '8'));
   tStart = Date.now();
   await page.waitForTimeout(fixed * 1000);
-  await page.evaluate(() => { __sakura.cycles.paused = true; __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
+  // (--seconds 0 : caméra fixe seulement, sans rotation ensuite : vidéo de l'aube, session 7)
+  if (seconds > 0) await page.evaluate(() => { __sakura.cycles.paused = true; __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
 } else {
   await page.evaluate(() => { __sakura.afk = true; __sakura.afkFixedDt = 0; __sakura.setManualAfk(true); });
   await page.waitForTimeout(3500); // montée en vitesse

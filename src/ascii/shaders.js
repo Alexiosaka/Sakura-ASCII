@@ -54,6 +54,7 @@ void main() {
   vec4 e = vec4(0.0);
   vec4 m = vec4(0.0);
   float wsum = 0.0, msum = 0.0;
+  float fI = 0.0, fA = 0.0; // intensité et couverture des seuls fleurs et bois (z-buffer : session 7)
   float fss = float(uSS);
   for (int j = -1; j <= 4; j++) {
     if (j > uSS) break;
@@ -67,6 +68,9 @@ void main() {
       vec4 sc = texelFetch(tCat, q, 0);
       // R = intensité, G = ton, B = éclat, A = couverture : on prémultiplie par la couverture
       d += w * vec4(sd.r * sd.a, sd.g * sd.a, sd.b * sd.a, sd.a);
+      float fw = clamp(sc.x + sc.y, 0.0, 1.0);
+      fI += w * sd.r * sd.a * fw;
+      fA += w * sd.a * fw;
       c += w * sc;
       c2 += w * texelFetch(tCat2, q, 0);
       c3 += w * texelFetch(tCat3, q, 0);
@@ -88,7 +92,9 @@ void main() {
   oCat2 = c2;
   // trait : reste prémultiplié (force × couverture) ; motif et perspective : moyennes vraies
   oExtra = vec4(e.xy, d.a > 1e-4 ? e.z / d.a : 0.0, d.a > 1e-4 ? e.w / d.a : 0.0);
-  oMoment = m / msum;
+  // xy : barycentre des fleurs ; zw : intensité (prémultipliée) et couverture des fleurs et du bois seuls, pour que
+  // ce qui est derrière eux dans la case ne change pas leur intensité (z-buffer)
+  oMoment = vec4(m.xy / msum, fI / wsum, fA / wsum);
   oCat3 = c3;
 }`;
 
@@ -206,6 +212,7 @@ uniform float uShapeKeep;             // le glyphe précédent est gardé tant q
 uniform float uDotBand;               // ronds au rayon continu : l'intensité affichée des fleurs ne bouge que d'au moins ceci
 uniform float uBehind;                // 1 : une famille de devant trop faible pour dessiner sa forme laisse la case à celle de derrière
 uniform float uBehindCov;             // bord : la famille de derrière peut prendre une case couverte en dessous de cette part
+uniform float uOccCov;                // z-buffer (session 7) : couronne + bois au-delà de cette part de la case → rien de derrière
 uniform float uFamLum[${CATS}];       // luminosité de la couleur de chaque famille (milieu de ses deux teintes)
 uniform vec3 uTint;                   // teinte de l'éclairage (comme la palette) et part prise par chaque famille
 uniform float uTintAmt[${CATS}];
@@ -324,13 +331,28 @@ void main() {
     hasPrev = famOk && depthOk;
     if (hasPrev) { cat = pc; dShow = dHere; }
   }
+  // z-buffer (session 7) : là où la couronne (fleurs) et le bois couvrent ensemble une part significative de la case,
+  // rien de ce qui est derrière eux ne s'y affiche : ni roche, plaine, brume, nuages, lumières du ciel ou tapis (la
+  // mémoire ne peut pas non plus les y garder). L'herbe (2) peut être devant le tronc : elle garde sa place.
+  // Hystérésis : une case déjà dessinée par les fleurs ou le bois le reste jusqu'à uOccCov − 0,1.
+  float frontCov = c.x + c.y;
+  bool prevFront = uReset < 0.5 && rp.w > 0.5 && (pc == 0 || pc == 1);
+  bool occFront = uOccCov > 0.0 && frontCov >= uOccCov - (prevFront ? 0.1 : 0.0);
+  if (occFront && cat != 0 && cat != 1 && cat != 2) {
+    cat = c.x * uPrioA.x >= c.y * uPrioA.y ? 0 : 1;
+    hasPrev = hasPrev && pc == cat;
+    dShow = cellDepth(cell, cat);
+  }
   // la case précédente était dessinée par la même famille (rampe, trait ou contour ; un pétale posé dessus ne
   // change rien : la case garde sa famille de fond sous le pétale)
   bool prevSame = hasPrev && pc == cat;
 
   // perspective aérienne : le lointain se resserre vers une intensité de brume (moins de contraste)
   float aer = clamp(e.w * uAerial, 0.0, 1.0);
-  float I = clamp(pow(max(d.r * uExposure * uExpo[cat], 0.0), uGamma), 0.0, 1.0);
+  // case couverte par la couronne ou le bois : leur intensité seule (prémultipliée par leur propre couverture, comme
+  // devant un ciel vide) ; la montagne vue entre deux grappes ne fait plus varier la taille des ronds
+  float dr = occFront && (cat == 0 || cat == 1) ? m.z : d.r;
+  float I = clamp(pow(max(dr * uExposure * uExpo[cat], 0.0), uGamma), 0.0, 1.0);
   I = mix(I, uHazeI, aer * 0.4);
   // débruitage temporel : une petite variation d'une image à l'autre (sous-échantillons d'un rameau qui
   // oscille d'un demi-pixel) est lissée ; un vrai changement (mouvement, lumière) passe tel quel
@@ -352,7 +374,8 @@ void main() {
   // hystérésis : la famille affichée à l'image précédente (même contenu) garde un avantage de 50 % (le vent fait osciller deux familles qui dessinent autant), et une case déjà
   // passée à la famille de derrière y reste jusqu'à une couverture de devant de uBehindCov + 0,15
   bool wasFront = hasPrev && pc == cat;
-  if (uBehind > 0.5 && (lvl == 0 || famW < uBehindCov + (hasPrev && pc != cat && uBehindCov > 0.0 ? 0.15 : 0.0))) {
+  // (jamais dans une case couverte par la couronne ou le bois : z-buffer, voir plus haut)
+  if (uBehind > 0.5 && !occFront && (lvl == 0 || famW < uBehindCov + (hasPrev && pc != cat && uBehindCov > 0.0 ? 0.15 : 0.0))) {
     float bestL = lvl == 0 ? 0.0 : drawnLum(cat, lvl, I) * (wasFront ? 1.5 : 1.1);
     int fb = -1, lbB = 0; float IbB = 0.0, fbW = 0.0; bool keepBB = false; // familles de derrière : ≥ 15 % de la case
     for (int k = 0; k < ${CATS}; k++) {
@@ -648,6 +671,8 @@ uniform sampler2D tAux;
 uniform float uGlowW[${CATS}];
 uniform float uFlashGlow;
 uniform float uPetalGlowBoost; // pétales dans la lumière (couchant) : halo renforcé
+uniform sampler2D tCellCat;    // couverture brute des familles 0–3 par case
+uniform float uOccCov;         // z-buffer : seuil de couverture de la couronne + du bois
 ${PALETTE_GLSL}
 layout(location = 0) out highp vec4 oColor;
 layout(location = 1) out highp vec4 oAir;
@@ -667,7 +692,19 @@ void main() {
   // alpha (flouté avec le halo) : solides PROCHES seulement ; le lointain brumeux compte comme du fond pour le
   // liseré de contre-jour (la couronne s'allume aussi devant des montagnes)
   oColor = vec4(s, solid * (1.0 - 0.85 * aux.w));
-  oAir = vec4(solid, solid * aux.w, (cat == 8 && st.x > 0.5) ? 1.0 : 0.0, 0.0);
+  // a : la couronne ou le bois cachent tout ce qui est derrière eux dans cette case (z-buffer ; lu en bilinéaire par la
+  // passe finale : champ lisse entre les centres des cases, pas de bord en escalier)
+  vec4 cc = texelFetch(tCellCat, c, 0);
+  float occ = (cat == 0 || cat == 1) && uOccCov > 0.0 ? smoothstep(uOccCov - 0.15, uOccCov, cc.x + cc.y) : 0.0;
+  // b : intérieur dense de la couronne ou du bois (couverture minimale des 3 × 3 cases voisines) : hors de cet
+  // intérieur (bord de la silhouette, bord d'un trou), le fond doux est relevé à la luminosité de ce qui est derrière
+  float mn = 1.0;
+  ivec2 hi = textureSize(tCellCat, 0) - 1;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec4 q = texelFetch(tCellCat, clamp(c + ivec2(i, j), ivec2(0), hi), 0);
+    mn = min(mn, q.x + q.y);
+  }
+  oAir = vec4(solid, solid * aux.w, uOccCov > 0.0 ? smoothstep(uOccCov - 0.15, uOccCov, mn) : 0.0, occ);
 }`;
 
 // Flou séparable du halo (et de son canal alpha : masque solide flouté), à pas exprimé en cases (uStep) :
@@ -849,8 +886,9 @@ uniform vec2 uDotSize;        // diamètre du plus petit et du plus gros rond (p
 uniform float uLongStroke;    // longueur des traits des rameaux et des brins (hauteurs de case ; 1 = atlas)
 uniform float uStrokePx;      // épaisseur des traits (px)
 uniform sampler2D tStroke;    // traits longs : résumé par case (passe STROKE_FRAG)
-uniform sampler2D tAirC;      // « air » par case (solide, solide × lointain, nuages), filtrage linéaire
+uniform sampler2D tAirC;      // « air » par case (solide, solide × lointain, intérieur dense de la couronne, z-buffer), linéaire
 uniform float uStrokeLit;     // 0–1 : part de la lumière des traits des montagnes comptée derrière tout solide (couchant)
+uniform float uInnerFloor;    // intérieur de la couronne : plancher = cette part de la luminosité du ciel derrière
 uniform float uWarmGlyph;     // indice d'atlas du rond chaud (reflet), -1 = aucun
 uniform float uSdfMoon;       // 1 : ronds de la lune et des étoiles au rayon continu (la lune glisse sans saut)
 uniform vec3 uWarmColor;      // couleur des reflets chauds
@@ -912,40 +950,74 @@ void main() {
   // fond : le ciel tel qu'il est ; devant lui, la matière des reliefs (au pixel, bords doux, sans grille)
   vec4 bd = texture(tBackdrop, uv);
   vec3 col = sky.rgb * (1.0 - bd.a * uBackdrop) + bd.rgb * uBackdrop;
+  float occF = 0.0; // z-buffer : couronne ou bois opaques ici (fond doux)
+  // lumière du soleil bas : elle fait partie de ce qui est derrière (session 7). Les reliefs la cachent (couverture de
+  // la passe arrière-plan, calculée même sans fond : opacité ≥ 0,7 même au plus lointain) ; les solides proches la
+  // cachent par leur fond doux opaque (z-buffer), plus par un masque posé autour d'eux : ce masque assombrissait le
+  // ciel juste au bord de la couronne (liseré sombre en contre-jour), et le plancher des bords ne la comptait pas
+  float hills = clamp(bd.a / 0.7, 0.0, 1.0);
+  vec3 sunL = texture(tSkyLight, uv).rgb;
+  col += sunL * (1.0 - hills);
   // fond doux : la couleur atténuée de chaque objet (au pixel, 4 prises décalées, bords doux)
   {
     vec2 tp = uPaintSoft / vec2(textureSize(tPaint, 0));
     vec4 pt = 0.25 * (texture(tPaint, uv + vec2(-0.5, -0.5) * tp) + texture(tPaint, uv + vec2(0.5, -0.5) * tp)
                     + texture(tPaint, uv + vec2(-0.5, 0.5) * tp) + texture(tPaint, uv + vec2(0.5, 0.5) * tp));
-    // couleur du fond doux (dé-prémultipliée), jamais plus sombre que ce qui est derrière lui (ciel éclairé, fond des
-    // montagnes) : à ses bords il se fond dans ce qui est derrière, pas dans un ciel nu
-    vec3 pc = pt.a > 1e-3 ? pt.rgb / pt.a : col;
-    // (seulement devant le ciel et le fond des montagnes : le sol, lui, n'est devant rien). Derrière, une montagne,
-    // c'est sa matière ET la lumière de ses traits (en moyenne, environ autant que la matière) : le plancher en tient
-    // compte, sinon la couronne paraît plus sombre que la montagne éclairée du couchant
-    float front = max(bd.a, smoothstep(-0.03, 0.0, dir.y));
-    // (cette estimation ne joue qu'au bord des solides, sur ~2 cases : à l'intérieur de la couronne le plancher reste la
-    // seule matière, sinon tout son fond doux s'éclaircit de jour et les ronds perdent leur contraste)
-    // bord : masque flouté rapporté au masque local (1 au cœur d'un solide, plus bas à moins de ~2 cases du vide) ;
-    // au couchant (uStrokeLit), les traits éclairés des montagnes sont bien plus clairs que leur matière : jusqu'à 2 ×
+    // z-buffer (session 7) : là où la couronne ou le bois couvrent une part significative de la case (champ par case
+    // lissé entre les centres), le fond doux est opaque : rien de ce qui est derrière ne passe, ni ciel ni montagne
     vec4 airP = texture(tAirC, uv);
-    float rim = 1.0 - smoothstep(0.75, 0.97, glow.a / max(airP.r - 0.85 * airP.g, 0.05));
-    vec3 behindF = col + bd.rgb * uBackdrop * rim * (1.0 + uStrokeLit);
-    col = mix(col, mix(pc, notDarker(pc, behindF), front), pt.a);
+    occF = smoothstep(0.3, 0.7, airP.a);
+    vec3 pc = pt.a > 1e-3 ? pt.rgb / pt.a : col;
+    // intérieur de la couronne ou du bois (cette case et ses 8 voisines couvertes) : opaque partout, même entre deux
+    // grappes (là où le fond doux s'amincit, sa couleur est prise un peu plus loin : lue à faible couverture, en 8 bits,
+    // elle tombe au noir)
+    float inner = occF * airP.b;
+    if (occF > 0.0 && pt.a < 0.3) {
+      vec2 tw = 2.5 * tp;
+      vec4 pw = 0.25 * (texture(tPaint, uv + vec2(-1.0, -1.0) * tw) + texture(tPaint, uv + vec2(1.0, -1.0) * tw)
+                      + texture(tPaint, uv + vec2(-1.0, 1.0) * tw) + texture(tPaint, uv + vec2(1.0, 1.0) * tw));
+      if (pw.a > 1e-3) pc = mix(pw.rgb / pw.a, pc, pt.a > 1e-3 ? smoothstep(0.1, 0.3, pt.a) : 0.0);
+      else if (pt.a <= 1e-3) inner = 0.0;
+    }
+    // (seulement devant le ciel et le fond des montagnes : le sol, lui, n'est devant rien)
+    float front = max(bd.a, smoothstep(-0.03, 0.0, dir.y));
+    // opacité : franche devant le ciel et les montagnes (couverture locale passée par un seuil adouci) ; un vrai trou
+    // du feuillage montre l'arrière-plan tel qu'il est, sans voile rose ; le sol garde son fondu d'avant. Dans une case
+    // couverte, la moindre présence du fond doux suffit (pas de jour entre les grappes) ; hors de la silhouette réelle
+    // (aucun fond doux), rien n'est peint : le champ par case ne déborde pas en escalier
+    float A = max(max(inner, occF * smoothstep(0.02, 0.12, pt.a)), mix(pt.a, smoothstep(0.15, 0.45, pt.a), front));
+    // règle « rien de plus sombre que derrière » : la couleur du fond doux est relevée à la luminosité de ce qui est
+    // derrière, mais seulement hors de l'intérieur dense de la couronne et du bois (bord de la silhouette, bord d'un
+    // trou, ~1,5 case). À l'intérieur, elle garde sa propre couleur : un plancher pris pixel par pixel sur ce qui est
+    // derrière y redessinait la silhouette des montagnes (couronne « transparente »). Derrière une montagne, c'est sa
+    // matière ET la lumière de ses traits (au couchant, uStrokeLit, jusqu'à 2 × ; masque de bord flouté)
+    // (la lumière des traits compte partout où le plancher s'applique : il ne joue plus qu'au bord). Mesuré sur les
+    // captures sans arbre : une case de montagne vaut en moyenne 1,6 × sa matière (médiane ; 1,9 au 9e décile), de jour
+    // comme au couchant ; au-delà, le bord de la couronne s'allume en anneau rose plus clair que ce qui est derrière
+    vec3 behindF = col + bd.rgb * uBackdrop * (0.9 + 0.3 * uStrokeLit);
+    // (le masque de bord tombe à 0 juste à l'extérieur de la silhouette, où le flou déborde : là, hors des cases
+    // couvertes, le plancher s'applique toujours)
+    // (et, hors des cases couvertes, partout où le fond doux s'amincit : sa couleur y est la plus sombre)
+    // Le poids du bord est lissé sur ~2 cases (4 prises du champ par case) : lu tel quel, il dessinait des anneaux et
+    // des plaques en escalier, calés sur la grille, entre le bord relevé et l'intérieur
+    vec2 cs = 1.0 / vec2(textureSize(tAirC, 0));
+    float bS = 0.25 * (texture(tAirC, uv + vec2(-0.9, -0.9) * cs).b + texture(tAirC, uv + vec2(0.9, -0.9) * cs).b
+                     + texture(tAirC, uv + vec2(-0.9, 0.9) * cs).b + texture(tAirC, uv + vec2(0.9, 0.9) * cs).b);
+    float floorW = max(1.0 - occF * min(bS, airP.b + 0.25), (1.0 - smoothstep(0.3, 0.6, pt.a)) * (1.0 - occF));
+    // intérieur : relevé vers une part du seul ciel (lisse : aucune forme de montagne), pas jusqu'à lui (la couronne
+    // reste plus soutenue que le ciel en contre-jour, sans rose délavé) ; bord : jusqu'à ce qui est derrière
+    // (sans le halo du soleil : la couronne n'y blanchit pas ; partout où la couronne ou le bois couvrent, qu'une
+    // montagne soit derrière ou non : sinon l'intérieur changeait au passage de la crête)
+    vec3 pcIn = mix(pc, notDarker(pc, sky.rgb * uInnerFloor), occF);
+    col = mix(col, mix(pcIn, notDarker(pcIn, behindF), front * floorW), A);
   }
-  // masque doux de ce qui cache le soleil : solides proches (flouté avec le halo) et reliefs (couverture
-  // de la passe arrière-plan, calculée même sans fond : opacité ≥ 0,7 même au plus lointain)
-  // solides proches : masque serré sur la silhouette (air par case, bilinéaire), pas le halo flouté qui débordait
-  // de plusieurs cases et assombrissait le ciel autour de la couronne au couchant (le masque ne cache que la
-  // lumière du soleil et les rayons, jamais plus loin que ce qui les cache vraiment)
+  // masque des rayons : solides proches, serré sur la silhouette (air par case, bilinéaire)
   vec4 airC = texture(tAirC, uv);
   float near = smoothstep(0.3, 0.7, airC.r - 0.85 * airC.g);
-  float hills = clamp(bd.a / 0.7, 0.0, 1.0);
-  col += texture(tSkyLight, uv).rgb * (1.0 - near) * (1.0 - hills);
   // voile de brume : bande basse, devant le lointain (ciel bas, pied des reliefs) ; sans masque
   float veil = exp(-abs(el - uVeil.x) / max(uVeil.y, 1e-3));
   vec3 veilCol = mix(uVeilColor, sky.rgb * length(uVeilColor) * 2.2, uHazeSky);
-  col += veilCol * veil;
+  col += veilCol * veil * (1.0 - occF); // pas devant la couronne ni le bois : ils sont tout près
   // rayons crépusculaires : le ciel et l'air lointain s'éclairent en faisceaux
   if (dot(uRayColor, uRayColor) > 0.0) {
     vec4 r = texture(tRays, uv);
@@ -1075,6 +1147,12 @@ void main() {
     float cm = d < 0.0 ? 0.0 : clamp(floor(d * 100.0 + 0.5), 1.0, 16777215.0);
     float b2 = floor(cm / 65536.0), r = cm - b2 * 65536.0, b1 = floor(r / 256.0), b0 = r - b1 * 256.0;
     oColor = vec4(b0, b1, b2, 255.0) / 255.0;
+    return;
+  }
+  if (uMode == 5) {
+    // couverture brute (moyenne par case) des fleurs et du bois : mesure d'occlusion (session 7)
+    vec4 c = texelFetch(tCellCat, cell, 0);
+    oColor = vec4(clamp(c.x, 0.0, 1.0), clamp(c.y, 0.0, 1.0), 0.0, 1.0);
     return;
   }
   if (uMode == 4) {

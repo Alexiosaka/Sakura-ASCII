@@ -197,13 +197,14 @@ export class AsciiRenderer {
       uByShape: { value: O.shapes.byShape ? 1 : 0 }, tShapeTab: { value: null },
       uShapeContrast: { value: O.shapeContrast }, uShapeKeep: { value: O.shapeKeep },
       uDotBand: { value: O.shapes.sdfDots ? O.dotBand : 0 },
-      uBehind: { value: 1 }, uBehindCov: { value: 0 }, uFamLum: { value: new Array(CATS).fill(0.5) },
+      uBehind: { value: 1 }, uBehindCov: { value: 0 }, uOccCov: { value: O.occlusion ?? 0.5 }, uFamLum: { value: new Array(CATS).fill(0.5) },
       uTint: palette.uTint, uTintAmt: palette.uTintAmt,
       ...this.depthUniforms,
     });
     this.glowSrc = new Pass(GLOW_SRC_FRAG, {
       tState: { value: null }, tState2: { value: null }, tAux: { value: null },
       uGlowW: { value: O.glowWeight.slice() }, uFlashGlow: { value: O.flashGlow }, uPetalGlowBoost: { value: 0 }, ...palette,
+      tCellCat: { value: null }, uOccCov: { value: O.occlusion ?? 0.5 },
     });
     this.glowH = new Pass(GLOW_H_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
     this.glowV = new Pass(GLOW_V_FRAG, { tSrc: { value: null }, uGrid: gridI, uStep: { value: 1 } });
@@ -234,7 +235,7 @@ export class AsciiRenderer {
       tCellCat: { value: null }, tMoment: { value: null }, tCellExtra: { value: null },
       uSdfDots: { value: O.shapes.sdfDots ? 1 : 0 }, uDotRows: { value: O.shapes.dotRows },
       uDotSize: { value: new THREE.Vector2(O.shapes.dot[0], O.shapes.dot[O.shapes.dot.length - 1]) },
-      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 },
+      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 }, uInnerFloor: { value: O.innerFloor ?? 0.5 },
       uWarmColor: { value: hexToVec3(O.warmColor) }, uSdfMoon: { value: O.sdfMoon ? 1 : 0 },
     });
     this.stroke = new Pass(STROKE_FRAG, { tState: { value: null }, tState2: { value: null }, tCellExtra: { value: null }, uGrid: gridI });
@@ -306,6 +307,8 @@ export class AsciiRenderer {
     u.uShapeKeep.value = d.shapeKeep ?? O.shapeKeep;
     u.uBehind.value = d.behind ?? 1;
     u.uBehindCov.value = d.behindCov ?? 0;
+    // z-buffer de la couronne et du bois (0 = coupé, comparaison avec l'avant)
+    u.uOccCov.value = this.glowSrc.uniforms.uOccCov.value = d.occlusion ?? O.occlusion ?? 0.5;
   }
 
   /**
@@ -569,6 +572,7 @@ export class AsciiRenderer {
     this.glowSrc.uniforms.tState.value = this.stateA.textures[0];
     this.glowSrc.uniforms.tAux.value = this.stateA.textures[1];
     this.glowSrc.uniforms.tState2.value = this.stateA.textures[2];
+    this.glowSrc.uniforms.tCellCat.value = this.cellRT.textures[1];
     this.glowSrc.render(r, this.glowS);
     this.glowH.uniforms.tSrc.value = this.glowS.textures[0];
     this.glowH.render(r, this.glowA);
@@ -686,6 +690,14 @@ export class AsciiRenderer {
   rampLevels() {
     const d = this.rampTex.image.data, L = this.state.uniforms.uLevels.value;
     return Array.from({ length: CATS }, (_, cat) => Array.from({ length: L[cat] }, (_, l) => d[(cat * MAX_LEVELS + l) * MAX_VARIANTS * 4 + 2]));
+  }
+
+  /** Tests (session 7) : couverture brute (0–1) des fleurs et du bois par case, et le seuil du z-buffer. */
+  readFrontCells() {
+    const b = this._probeRead(5);
+    const n = this.cols * this.rows, flower = new Float32Array(n), wood = new Float32Array(n);
+    for (let i = 0; i < n; i++) { flower[i] = b[i * 4] / 255; wood[i] = b[i * 4 + 1] / 255; }
+    return { flower, wood, threshold: this.state.uniforms.uOccCov.value };
   }
 
   /** Tests : couverture brute (0–1, avant tout maintien) des fleurs et de la famille affichée, et source de la mémoire, par case. */
