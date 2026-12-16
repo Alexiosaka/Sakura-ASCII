@@ -798,6 +798,64 @@ try {
     fs.writeFileSync(path.join(OUT, `slide${tag}.json`), JSON.stringify({ stab, results }, null, 1));
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
+  } else if (mode === 'cycle') {
+    // Session 7 : le matin à l'image, caméra fixe (vue de départ), scène figée (vent), cycle avancé pas à pas de la
+    // nuit au jour en passant par 1 → 0. Mesure la luminosité et la couleur moyennes du ciel (haut de l'image) et
+    // de l'image entière : aucun saut d'un pas à l'autre, et le matin ne revient pas vers la nuit.
+    const { page, ctx, log } = await open(browser, { seed: 'sakura' });
+    await grow(page);
+    await page.evaluate(() => { __sakura.view(20, 75); __sakura.cycles.bloom = 0.4; __sakura.cycles.paused = true; __sakura.autoQuality = false; __sakura.petalsEnabled = false; __sakura.petals.clear(); });
+    await page.waitForTimeout(2500);
+    await hideUi(page);
+    await page.evaluate(() => __sakura.freeze(true));
+    const STEP = 0.002;
+    const days = [];
+    for (let d = 0.86; d < 1 - 1e-9; d += STEP) days.push(+d.toFixed(4));
+    for (let d = 0; d <= 0.2 + 1e-9; d += STEP) days.push(+d.toFixed(4));
+    const rows = [];
+    for (const day of days) {
+      await page.evaluate(async (d) => {
+        __sakura.cycles.day = d;
+        for (let i = 0; i < 3; i++) await __sakura.nextFrame();
+      }, day);
+      const shot = (await page.screenshot()).toString('base64');
+      const v = await page.evaluate(async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+        const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+        g.drawImage(bmp, 0, 0);
+        const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
+        const band = (y0, y1) => { let r = 0, gg = 0, b = 0, n = 0; for (let y = Math.floor(y0 * bmp.height); y < y1 * bmp.height; y++) for (let x = 0; x < bmp.width; x++) { const k = (y * bmp.width + x) * 4; r += px[k]; gg += px[k + 1]; b += px[k + 2]; n++; } return [r / n, gg / n, b / n]; };
+        return { sky: band(0, 0.22), all: band(0, 1) };
+      }, shot);
+      rows.push({ day, ...v });
+    }
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let worstJump = 0, worstAt = 0, back = 0, backAt = 0, runMax = -1;
+    const steps = [];
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1], b = rows[i];
+      const dj = Math.max(...[0, 1, 2].map((k) => Math.abs(b.sky[k] - a.sky[k])), ...[0, 1, 2].map((k) => Math.abs(b.all[k] - a.all[k])));
+      steps.push(dj);
+      if (dj > worstJump) { worstJump = dj; worstAt = b.day; }
+    }
+    // retour vers la nuit : la luminosité de l'image entière repasse sous son maximum déjà atteint
+    for (const r of rows) {
+      const L = lum(r.all);
+      if (L > runMax) runMax = L;
+      if (runMax - L > back) { back = runMax - L; backAt = r.day; }
+    }
+    const sorted = steps.slice().sort((x, y) => x - y), med = sorted[Math.floor(sorted.length / 2)];
+    const wrapStep = steps[days.indexOf(0) - 1];
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, 'cycle-matin.csv'), 'jour;ciel R;ciel V;ciel B;image R;image V;image B\n' + rows.map((r) => [r.day, ...r.sky, ...r.all].map((x) => (+x).toFixed(3)).join(';')).join('\n') + '\n');
+    console.log(`  ${rows.length} pas de ${STEP} (0,86 → 1 → 0,2) ; écart par pas : médiane ${med.toFixed(2)}, pire ${worstJump.toFixed(2)} niveaux au jour ${worstAt}, passage 1 → 0 : ${wrapStep.toFixed(2)}`);
+    report('matin sans saut (écart par pas ≤ 3 niveaux)', worstJump <= 3, `pire ${worstJump.toFixed(2)} au jour ${worstAt}`);
+    // passage 1 → 0 : pas plus grand que ses voisins (l'aube est alors en pleine montée : les pas voisins bougent aussi)
+    const wi = days.indexOf(0) - 1, near = [...steps.slice(wi - 3, wi), ...steps.slice(wi + 1, wi + 4)];
+    report('passage 1 → 0 invisible (≤ 1,5 × le plus grand des 6 pas voisins)', wrapStep <= 1.5 * Math.max(...near) + 0.05, `${wrapStep.toFixed(2)} niveaux ; voisins ${near.map((x) => x.toFixed(2)).join(' ')}`);
+    report('le matin ne revient pas vers la nuit (luminosité ≤ 1 niveau sous son maximum)', back <= 1, `recul ${back.toFixed(2)} au jour ${backAt}`);
+    report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
+    await ctx.close();
   } else if (mode === 'contours') {
     // Contours sombres (session 6) : règle « rien ne dessine plus sombre que ce qui est derrière ». Scène figée,
     // pétales en vol ; image F, puis la même sans l'arbre ni les pétales (image B, le fond voisin). Dans une bande

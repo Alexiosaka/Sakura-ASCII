@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "dev": "node build.mjs --watch",
-    "test": "node tests/determinism.mjs && node tests/crown.mjs",
+    "test": "node tests/determinism.mjs && node tests/crown.mjs && node tests/sky-cycle.mjs",
     "serve": "node tools/serve.mjs",
     "verify": "node tests/verify.mjs",
     "compare": "node tests/compare.mjs"

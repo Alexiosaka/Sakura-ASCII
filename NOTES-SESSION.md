@@ -10,6 +10,37 @@ Demande : (1) le matin faisait aube → nuit → aube (passage 1 → 0 du cycle)
 jour et au couchant (hachures des montagnes visibles dans la couronne, sous un voile rose) ; (3) perf au couchant si
 peu coûteux ; (4) `Référence/` et `shots/retours-utilisateur/` hors de git.
 
+### Étape 1 : cycle jour/nuit continu (fait)
+**Cause** (vérifiée) : `weights(day)` dans `sky.js` faisait monter l'aube de 0,97 à 1 puis repartait à `night = 1` au
+passage 1 → 0 ; la course du soleil (`sunCourse`) n'était pas périodique non plus (hauteur −17° à 1, −3° à 0, azimut
+qui sautait) ; la nuit avait trois définitions (`weights`, `night`, `daylight`) et la lune sautait au jour 0,5.
+Mesure à l'image sur l'ancien HTML (`verify.mjs cycle --html`) : saut de **55,6 niveaux** au passage 1 → 0, recul de 11.
+**Correctif** : `src/scene/sunCourse.js` (nouveau, sans three.js) est la seule source :
+- hauteur du soleil périodique, prolongée sous l'horizon : jour `38° × sin(πu)^1,4` (inchangé), nuit
+  `−32° × sin(πu)^1,4` (−12° atteint ≈ 0,085 jour après le coucher, comme l'ancien 0,6 ; minuit vers 0,77) ; azimut
+  du coucher au lever par un raccord `a u² + b u³` (vitesse égale au lever : pas de cassure) ;
+- seuils en degrés (`SKY_STEPS`) : nuit 0 au-dessus de −1°, 1 sous −11,5° (milieu au crépuscule civil, −6°) ;
+  aube / couchant naissent sous 14°, pleins sous 4° ; lumière du jour de −5,5° à 5,5°. Aube le matin, couchant le
+  soir : la bascule tombe à midi et à minuit, où ce poids est nul. `night` (étoiles, lune, liseré), les poids et
+  `daylight` en dérivent tous ;
+- lune en opposition (elle monte au coucher du soleil, culmine à minuit, revient sous l'horizon le jour) ;
+- lumière de la scène : passage soleil → lune par un arc de grand cercle (`slerpDir`, de 4° à −10°) au lieu de la
+  somme pondérée qui basculait d'un côté à l'autre en ~1 s à l'aube (133 rad par unité de jour → 36) ; lueur
+  d'horizon idem.
+- Touche N (`cycles.js`) : les débuts de phase sont lus sur la hauteur (`dayAtElevation`) : aube à −11,5° en montant
+  (0,944), jour à 14° (0,105), crépuscule à 14° en descendant (0,435), nuit à −8° (0,577) ; l'aube commence avant
+  le 1 → 0 (`phaseIndex` gère le tour). Départ (0,2) → N → crépuscule : inchangé (`verify.mjs step6`).
+**Tests** : `tests/sky-cycle.mjs` (dans `npm test`) échantillonne tout le cycle à pas de 1e-4, 1 → 0 compris : poids,
+couleur du ciel (formule de la passe ciel recalculée dans 6 directions), lumière (clé, ambiance, liseré, fond, teinte,
+lueur, rayons, éclat, contre-jour, voile, lune, nuit, nuages) et directions (lumière, soleil, lune, lueur). Un pas
+qui dépasse la pente admise est redécoupé (×10, trois fois) : un saut reste entier dans un sous-pas (échec), une
+variation continue se répartit. Pente maximale 100 par unité de jour (0,007 par image à ×1, 0,22 à ×32). Matin (de
+minuit à midi) : nuit qui ne remonte pas, jour qui ne redescend pas, aube qui ne monte qu'une fois, lumière et fond
+qui ne baissent pas, phases dominantes nuit → aube → jour. Ancien `sky.js` : 21 échecs ; nouveau : vert (pentes max :
+poids 31,7, ciel 27,7, lumière 46,1, direction 36 rad). `node tests/verify.mjs cycle` : à l'image, caméra fixe, scène
+figée, de 0,86 à 0,2 par pas de 0,002 (`shots/verify/cycle-matin.csv`) : pire pas 1,16 niveau, passage 1 → 0 0,46
+(voisins 0,38 à 0,49), recul 0,43 (vers 0,196, en plein jour).
+
 ### Étape 4 : dossiers de référence hors historique (fait)
 - `.gitignore` : `Référence/` et `shots/retours-utilisateur/` ; les 14 fichiers de `Référence/` déjà suivis sont
   retirés de l'index (`git rm --cached`, restés sur le disque). Ils restent dans les commits passés : les en sortir

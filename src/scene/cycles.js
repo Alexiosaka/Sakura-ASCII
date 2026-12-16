@@ -1,5 +1,6 @@
 // Cycles lents : floraison (bourgeons → pleine floraison → chute → repos) et jour/nuit.
 // Contrôles : pause, vitesse (×1 à ×32), phase suivante.
+import { dayAtElevation, SKY_STEPS } from './sunCourse.js';
 
 export const BLOOM_PHASES = [
   { name: 'bourgeons', start: 0.0 },
@@ -9,19 +10,28 @@ export const BLOOM_PHASES = [
   { name: 'repos', start: 0.85 },
 ];
 
+// Phases du jour (touche N), lues sur la hauteur du soleil (src/scene/sunCourse.js) : chaque phase commence quand
+// le soleil passe un seuil, en montant ou en descendant ; l'aube commence avant le passage 1 → 0 du cycle.
+//  aube : le soleil remonte à −11,5° (la nuit commence à pâlir) ; jour : il dépasse 14° (fin de l'aube) ;
+//  crépuscule : il redescend sous 14° (le couchant naît) ; nuit : il passe −8° (la nuit domine).
 export const DAY_PHASES = [
-  { name: 'aube', start: 0.0 },
-  { name: 'jour', start: 0.1 },
-  { name: 'crépuscule', start: 0.45 },
-  { name: 'nuit', start: 0.55 },
+  { name: 'aube', start: dayAtElevation(SKY_STEPS.night[1], true) },
+  { name: 'jour', start: dayAtElevation(SKY_STEPS.glow[0], true) },
+  { name: 'crépuscule', start: dayAtElevation(SKY_STEPS.glow[0], false) },
+  { name: 'nuit', start: dayAtElevation(-8, false) },
 ];
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+// phase en cours : celle qui a commencé le plus récemment (les débuts peuvent passer le 1 → 0 : l'aube commence
+// avant la fin du cycle)
 function phaseIndex(phases, p) {
-  let i = 0;
-  while (i + 1 < phases.length && p >= phases[i + 1].start) i++;
-  return i;
+  let best = -1, bestAgo = 2;
+  for (let i = 0; i < phases.length; i++) {
+    const ago = (((p - phases[i].start) % 1) + 1) % 1;
+    if (ago < bestAgo) { bestAgo = ago; best = i; }
+  }
+  return best;
 }
 
 export class Cycles {
@@ -51,7 +61,7 @@ export class Cycles {
   }
   nextDay() {
     const i = phaseIndex(DAY_PHASES, this.day);
-    this.day = DAY_PHASES[(i + 1) % DAY_PHASES.length].start + 0.001;
+    this.day = (DAY_PHASES[(i + 1) % DAY_PHASES.length].start + 0.001) % 1;
     return this.dayPhaseName;
   }
 

@@ -7,12 +7,12 @@
 import * as THREE from 'three';
 import { asciiShaderMaterial, hexToVec3 } from '../ascii/AsciiRenderer.js';
 import { LIGHT_GLSL, NOISE_GLSL } from './wind.js';
+import { SUN, skyPhase, sunVector } from './sunCourse.js';
 
 const STAR_COUNT = 650;
 const FIREFLIES = 28;
 const SKY_R = 150;          // au-delà des montagnes du fond (anneaux de 44 à 96 m)
 const MOON_AZ = -1.92;     // azimut moyen de la lune (radians) : derrière l'arbre vu de la caméra de départ
-const DEG = Math.PI / 180;
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -275,31 +275,11 @@ void main() {
   asciiOutX3(I, lit, vec4(0.0), vec4(0.0), vec4(1.0, 0.0, 0.0, 0.0), cov, 0.0);
 }`;
 
-// Course du soleil, pensée pour la vue de départ (caméra à l'azimut 20°, regard vers −110° dans le plan xz) :
-// lever derrière la caméra à droite, passage à gauche de la vue (culmination ≈ 38°, ≈ 80° à gauche de l'axe),
-// coucher dans le champ, ≈ 22° à gauche de l'axe (à l'opposé de la lune, qui se lève à droite).
-const SUN = {
-  riseAz: 30 * DEG,       // azimut du lever (atan2(z, x), radians)
-  setAz: -132 * DEG,      // azimut du coucher
-  culm: 0.5,              // fraction de la course à la culmination (l'azimut y vaut ≈ 180°)
-  elMax: 38 * DEG,        // hauteur à la culmination (assez bas pour que la lueur atteigne le ciel visible)
-  rise: 0.025,            // jour du lever (0–1)
-  set: 0.515,             // jour du coucher (hauteur 0)
-  minLightEl: 6 * DEG,    // l'ombrage de la scène ne descend pas sous cette hauteur
-};
-function sunCourse(day, out) {
-  const s = (day - SUN.rise) / (SUN.set - SUN.rise);
-  // azimut : du lever au coucher en passant par la gauche de la vue de départ (sens des azimuts croissants)
-  const span = ((SUN.setAz - SUN.riseAz) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-  const sc = Math.min(1.15, Math.max(-0.15, s));
-  const f = 1 - Math.pow(1 - Math.min(1, Math.max(0, sc)), 2.2) + (sc > 1 ? (sc - 1) * 0.3 : 0) + (sc < 0 ? sc * 0.3 : 0);
-  const az = SUN.riseAz + span * f;
-  // hauteur : le soleil s'attarde près de l'horizon (sin^1,4), puis passe dessous
-  let el;
-  if (s >= 0 && s <= 1) el = SUN.elMax * Math.pow(Math.sin(Math.PI * s), 1.4);
-  else el = -Math.min(0.3, Math.abs(s < 0 ? s : s - 1) * 1.05);
-  out.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
-  return el;
+// Course du soleil : src/scene/sunCourse.js (périodique, prolongée sous l'horizon ; seule source du cycle).
+function sunCourse(day, out, ph = {}) {
+  const p = skyPhase(day, ph).sun;
+  sunVector(p.el, p.az, out);
+  return p.el;
 }
 
 export function createSky(U, cfg) {
@@ -398,6 +378,7 @@ export function createSky(U, cfg) {
     rays: new THREE.Vector3(), glare: new THREE.Vector3(), backlight: new THREE.Vector3(), petalSpark: 0, petalGlow: 0,
     veil: new THREE.Vector3(), veilSky: 0,
   };
+  const phase = {};
   const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), moonVis = new THREE.Vector3(), lightSun = new THREE.Vector3();
 
   // uniforms de la passe ciel (objets partagés avec le rendu ASCII)
@@ -411,28 +392,18 @@ export function createSky(U, cfg) {
     uMoonPos: local.uMoonPos, uMoonR: local.uMoonR, uMoonVis: local.uMoonVis, uMoonGlow: { value: hex(C.moon) },
   };
 
-  /** Poids des quatre moments de la journée (somme 1). */
-  function weights(day) {
-    let dawn = 0, dusk = 0, night = 0;
-    if (day < 0.1) { night = 1 - smooth(0, 0.035, day); const dd = smooth(0.05, 0.1, day); dawn = Math.max(0, 1 - night - dd); }
-    else if (day < 0.43) { /* jour */ }
-    else if (day < 0.62) { night = smooth(0.53, 0.6, day); dusk = smooth(0.43, 0.48, day) * (1 - night); }
-    else if (day < 0.97) night = 1;
-    else { dawn = smooth(0.97, 1, day); night = 1 - dawn; }
-    return { dawn, dusk, night, day: Math.max(0, 1 - dawn - dusk - night) };
-  }
   const mix4 = (w, T, o) => o.set(0, 0, 0).addScaledVector(T.dawn, w.dawn).addScaledVector(T.day, w.day).addScaledVector(T.dusk, w.dusk).addScaledVector(T.night, w.night);
 
   /**
-   * day : 0–1 (0 aube, 0,1–0,43 jour, 0,43–0,55 couchant, puis nuit).
+   * day : 0–1, périodique (lever à 0,025, coucher à 0,515, minuit vers 0,77).
+   * Tout l'état (poids, couleurs, lumière, direction, lune, étoiles) dérive de la hauteur du soleil (skyPhase).
    * Met à jour lumière, fond, ciel, teinte ; renvoie l'état pour le rendu ASCII.
    */
   function update(day, time = 0) {
-    const sunEl = sunCourse(day, sunDir);
-    // lune : course sur [0,5 ; 1,05]
-    const moonT = ((day - 0.5 + 1) % 1) / 0.55;
-    const moonArc = moonT * Math.PI;
-    const moonEl = moonT <= 1 ? Math.sin(moonArc) : 0;
+    const sunEl = sunCourse(day, sunDir, phase);
+    // lune en opposition du soleil (moonT : 0 au lever, 1 au coucher ; le jour, elle revient sous l'horizon)
+    const moonT = phase.moonM;
+    const moonEl = phase.moonEl01;
     // éclairage lunaire : hauteur réaliste, derrière l'arbre (contre-jour depuis la vue de départ)
     const maz = MOON_AZ + (moonT - 0.5) * 0.6;
     moonDir.set(Math.cos(maz), 0.25 + 0.5 * moonEl, Math.sin(maz)).normalize();
@@ -440,30 +411,33 @@ export function createSky(U, cfg) {
     const vaz = MOON_AZ + 0.42 + (moonT - 0.5) * 0.3;
     moonVis.set(Math.cos(vaz), 0.03 + 0.035 * moonEl, Math.sin(vaz)).normalize();
 
-    const daylight = day < 0.6 ? smooth(0, 0.08, day) * (1 - smooth(0.47, 0.56, day)) : 0;
-    const night = 1 - smooth(0.0, 0.1, day) * (1 - smooth(0.5, 0.6, day));
+    const { daylight, night } = phase;
     // lumière principale : soleil le jour (hauteur bornée pour l'ombrage), lune la nuit
     const el = Math.max(sunEl, SUN.minLightEl);
     lightSun.set(sunDir.x, 0, sunDir.z).normalize().multiplyScalar(Math.cos(el)).setY(Math.sin(el));
     const L = U.uLightDir.value;
-    L.copy(lightSun).multiplyScalar(daylight + 0.001).addScaledVector(moonDir, night).normalize();
+    // passage soleil → lune en tournant (arc de grand cercle) : la somme pondérée basculait d'un côté à l'autre en
+    // quelques secondes quand les deux astres se faisaient face au ras de l'horizon (aube, crépuscule)
+    slerpDir(lightSun, moonDir, smooth(4, -10, phase.elDeg), L); // sur ≈ 0,1 jour, de 4° à −10°
     // la nuit, l'arbre s'assombrit et ne garde qu'un liseré de lune
     U.uKey.value = 0.34 + 0.42 * daylight + 0.04 * (1 - night);
     U.uAmbient.value = 0.2 + 0.1 * daylight;
     U.uRim.value = 1 + 1.6 * night;
 
     // teinte et lueur d'horizon : aube pêche, jour neutre, couchant or, nuit bleue
-    const w = weights(day);
+    const w = phase.weights;
     const glowAmt = w.dawn + w.dusk; // couchant ou aube
     mix4(w, TINT, out.tint);
     // ombres : violettes au couchant (et un peu à l'aube), sinon la même teinte que la lumière
     out.tintShadow.copy(out.tint).lerp(out.tint.clone().multiply(shadowDusk), Math.min(1, w.dusk + 0.5 * w.dawn) * S.sunset);
     mix4(w, GLOW, out.glow).multiplyScalar(decor);
-    out.glowDir.copy(sunDir).lerp(moonVis, w.night);
+    slerpDir(sunDir, moonVis, w.night, out.glowDir);
     out.skyLight = SKYLIGHT.dawn * w.dawn + SKYLIGHT.day * w.day + SKYLIGHT.dusk * w.dusk + SKYLIGHT.night * w.night;
     out.bg.lerpVectors(bgNight, bgDay, daylight).addScaledVector(NIGHT_BLUE, w.night);
     out.night = night;
     out.daylight = daylight;
+    out.weights = w;
+    out.elDeg = phase.elDeg;
     out.dusk = glowAmt;
     out.sunDir.copy(sunDir);
 
@@ -520,6 +494,15 @@ export function createSky(U, cfg) {
 
   return { group, update, uniforms: local, skyGlsl: SKY_GLSL, skyUniforms: skyU, sunCameraAz,
     setSupersample: (ss) => { local.uSS.value = ss; } };
+}
+
+// direction unitaire entre a et b (unitaires), sur l'arc de grand cercle : vitesse angulaire régulière
+function slerpDir(a, b, t, out) {
+  const c = Math.min(1, Math.max(-1, a.dot(b)));
+  const th = Math.acos(c);
+  if (th < 1e-4) return out.copy(a).lerp(b, t).normalize();
+  const s = Math.sin(th), ka = Math.sin((1 - t) * th) / s, kb = Math.sin(t * th) / s;
+  return out.set(a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb).normalize();
 }
 
 function mulberry(a) {
