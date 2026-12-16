@@ -93,6 +93,10 @@ node tests/verify.mjs occlusion    # rien de ce qui est derrière l'arbre ne se 
 | `shots/` | captures, planches et vidéos de chaque session de travail |
 | `NOTES-SESSION.md` | journal de développement détaillé (décisions, mesures, pistes ouvertes) |
 
+## Licence
+
+[MIT](LICENSE) © 2026 Alexios. three.js, inclus dans `sakura-ascii.html`, est lui aussi sous licence MIT.
+
 ---
 
 by Alexios

@@ -1,6 +1,7 @@
 {
   "name": "sakura-ascii",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Cerisier procédural en 3D rendu en ASCII, livré en un seul fichier HTML.",
   "scripts": {
