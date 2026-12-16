@@ -5,3 +5,6 @@ shots/verify/
 Référence/*.mov
 Référence/extrait/
 shots/session4/iter/
+# captures d’œuvres d’autres créateurs : hors historique
+Référence/
+shots/retours-utilisateur/

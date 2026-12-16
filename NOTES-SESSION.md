@@ -4,6 +4,17 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
 Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
+## Session 7 (16 décembre 2026) : aube continue, couronne opaque — à lire en premier
+
+Demande : (1) le matin faisait aube → nuit → aube (passage 1 → 0 du cycle) ; (2) l'arbre paraissait transparent de
+jour et au couchant (hachures des montagnes visibles dans la couronne, sous un voile rose) ; (3) perf au couchant si
+peu coûteux ; (4) `Référence/` et `shots/retours-utilisateur/` hors de git.
+
+### Étape 4 : dossiers de référence hors historique (fait)
+- `.gitignore` : `Référence/` et `shots/retours-utilisateur/` ; les 14 fichiers de `Référence/` déjà suivis sont
+  retirés de l'index (`git rm --cached`, restés sur le disque). Ils restent dans les commits passés : les en sortir
+  demanderait de réécrire l'historique (non fait, à décider par l'utilisateur).
+
 ## Session 6 (9 décembre 2026) : style « koi » (formes par famille, fond doux) — à lire en premier
 
 Plan approuvé : `C:\Users\Franck\.claude\plans\pasted-content-id-1cf2-contexte-projet-composed-moler.md`.
