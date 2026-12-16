@@ -8,3 +8,7 @@ shots/session4/iter/
 # captures d’œuvres d’autres créateurs : hors historique
 Référence/
 shots/retours-utilisateur/
+# planches qui contiennent des extraits de ces captures : locales seulement
+shots/session4/prototype/planche-zoom-references.png
+shots/session6/prototype/planche-C-zooms.png
+shots/session6/prototype/planche-zoom-couronne-variantes.png
