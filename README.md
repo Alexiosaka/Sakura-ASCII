@@ -4,13 +4,15 @@ Un cerisier en fleurs en 3D, dessiné en caractères et en formes sur une grille
 jour / couchant / nuit / aube et un cycle de floraison. Tout tient dans un seul fichier HTML qui s'ouvre
 directement dans le navigateur.
 
+**[Voir le cerisier en ligne](https://alexiosaka.github.io/Sakura-ASCII/)**
+
 ![Le cerisier au couchant](docs/couchant.png)
 
 ![Jour, couchant, nuit](docs/jour-couchant-nuit.png)
 
 ## Ouvrir
 
-Téléchargez `sakura-ascii.html` et ouvrez-le dans un navigateur récent avec WebGL 2 (testé avec Edge et Chrome).
+Ouvrez [la version en ligne](https://alexiosaka.github.io/Sakura-ASCII/), ou téléchargez `sakura-ascii.html` et ouvrez-le dans un navigateur récent avec WebGL 2 (testé avec Edge et Chrome).
 Il n'y a rien à installer, et il fonctionne aussi hors ligne, en `file://`. Il est pensé pour un écran d'ordinateur.
 
 Chaque arbre est tiré d'une graine. Elle s'affiche en haut à droite et se retrouve dans l'adresse
