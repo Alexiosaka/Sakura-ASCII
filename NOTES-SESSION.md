@@ -4,6 +4,43 @@ La session 3 (sections 1 à 6) a corrigé la géométrie, la densité et le comp
 La session 4 refond le rendu ASCII (phase 1 : prototype ; phase 2 : toute la scène, soleil, couchant, logo).
 Les sections 1 à 4 décrivent l'état d'avant la session 4 ; les sections 5 (pipeline) et 6 (ouvert) sont à jour.
 
+## Session 7 bis (16 décembre 2026) : l'arbre au centre — corps opaque et trame fine — à lire en premier
+
+Retour de l'utilisateur sur la session 7 : « on voit toujours à travers, c'est pire, le masque est bof » ; puis, sur
+un premier corps opaque : mieux, mais rose trop clair, trop de contraste ; l'arbre doit être magnifique de près ET de
+loin ; les fleurs sont floues, il veut du détail ; idée : jouer sur la taille des pixels.
+**Cause de fond** (mesurée de jour) : entre les ronds, le fond doux de la couronne valait 64 de luminosité, contre 45
+pour la matière des montagnes et 39 pour le ciel : la couronne n'avait presque pas de matière propre, des ronds sur un
+voile à peine plus clair que le fond. Aucun réglage de masque ne pouvait la rendre opaque.
+**Fait** (réglages : `PAINT.body`, `SHAPES.fineRows` ; 0 pour revenir à la session 7) :
+- **Corps opaque** (`PAINT.body` 0,32) : la couronne et le bois ont une vraie matière, couleur de famille éclairée
+  (modelé × 0,6 à 1,08 selon la lumière), rose approfondi (× 1 ; 0,74 ; 0,86), teinte de l'heure à 30 %, plus sombre
+  d'un quart en contre-jour (`setBacklit`). Silhouette nette anticrénelée au pixel (seuil de la couverture lissée,
+  `fwidth`), aucun plancher ni anneau relevé : un trou montre l'arrière-plan tel quel. Ancien chemin (voile et
+  plancher de bord) gardé quand `body` = 0. **Essayé et retiré** : liseré doré en contre-jour (contour néon) ; teinte
+  de l'heure à 50 % (saumon à l'aube) ; corps à 0,5-0,6 (rose laiteux, trop de contraste).
+- **Trame fine des fleurs** (`SHAPES.fineRows` 2) : dans les cases de fleurs, deux ronds empilés (pas presque carré
+  5 × 4,5 px au lieu d'un rond par case 5 × 9) ; rayon (0,3 à 0,95 du pas) et éclat de chacun pris sur les fleurs
+  qu'il couvre, lues dans le rendu de la scène (sous-échantillons de sa rangée, `tScene` / `tSceneCat`) : l'arbre est
+  deux fois plus fin que le décor, et c'est la trame qui porte le modelé. Continu (pas de palier, pas de case qui
+  bascule). Grain à l'échelle des fleurs dans `blossoms.js` (ancré sur la fleur au repos).
+- La passe finale atteignait 17 textures (limite 16 de l'UHD 630 : écran noir) : `tStroke` n'est compilé qu'avec les
+  traits longs (`#define LONG_STROKES`, `Pass(…, defines)`).
+- `verify.mjs cycle` : le contrôle « pas de retour vers la nuit » s'arrête au début du jour (ensuite, le reflet de
+  l'aube sur le corps s'efface : 1,75 niveau, affiché pour information).
+**Mesures** (`shots/session7/mesures-corps-trame.txt`, 3 passages, pire / moyenne) : fourmillement 3×3 jour 6,38 /
+5,35, couchant 5,77 / 5,62, nuit 7,62 / 7,1 ; 0 case qui clignote (×3) ; traînée 0 ; glissement à 6 images ≥ 0,3
+partout ; tronc à 120 images : 0,235 (jour), 0,28 (nuit, 2 passages) ; occlusion 18 / 18 ; perf 18,3-18,4 ms
+(plafond de la machine, comme l'ancien HTML) ; **contours de jour : 3,6-5 %** (le corps, plus sombre que les traits
+clairs des montagnes derrière son bord : un objet opaque plus sombre que son fond, pas un liseré) ; couchant 1,3-1,7 %.
+Scintillement de la couronne (`tools/shimmer-probe.mjs`, 40 images) : caméra fixe avec vent, écart moyen 1,2 niveau
+(0,9 % des pixels > 24) contre 0,4 en session 6 ; en rotation 12,6 contre 6,8 (trame deux fois plus dense).
+**Captures** : `shots/session7/arbre/planche-avant-apres.png` (session 6 / maintenant, jour, couchant, nuit, de près
+et de loin), `zoom-avant-apres.png` ; vidéos `shots/session7/videos/` (rotation jour, rotation couchant, aube × 8).
+Outils : `tools/tree-shots.mjs`, `tools/shimmer-probe.mjs`, `tools/session7-compare3.py`.
+**Reste ouvert** : la forme des grappes (boules de 30 cm dans le modèle 3D) se lit encore « barbe à papa » de loin ;
+pistes : grappes irrégulières dans `generator.js`, trame de petites fleurs à cinq pétales au lieu de ronds.
+
 ## Session 7 (16 décembre 2026) : aube continue, couronne opaque — à lire en premier
 
 Demande : (1) le matin faisait aube → nuit → aube (passage 1 → 0 du cycle) ; (2) l'arbre paraissait transparent de

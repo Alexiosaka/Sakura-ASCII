@@ -47,6 +47,7 @@ const ascii = new AsciiRenderer(renderer, {
   // Les fleurs, très claires, restent sous leurs ronds : le rose de leur fond est bas.
   paintAmount: [0.45, 0.9, 0.9, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 0],
   paintStrength: cfg.PAINT.strength,
+  body: cfg.PAINT.body,
   paintSoftness: cfg.PAINT.softness,
   warmColor: C.sunCore,
   // catégories : 0 fleurs/pétales, 1 bois, 2 herbe proche, 3 lumières (lune, étoiles),
@@ -473,6 +474,7 @@ function frame(now) {
     const cx = camera.position.x - controls.target.x, cz = camera.position.z - controls.target.z;
     const lh = Math.hypot(L.x, L.z) || 1, ch = Math.hypot(cx, cz) || 1;
     U.uBacklit.value = Math.max(0, -(cx * L.x + cz * L.z) / (lh * ch));
+    ascii.setBacklit(U.uBacklit.value);
   }
   ascii.render(scene, camera);
   // tests : attentes « image suivante », résolues juste après le rendu (tampon de dessin encore intact)

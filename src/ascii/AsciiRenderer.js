@@ -29,10 +29,11 @@ const ORTHO = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const GLOW_REF_CELL = [7, 14];
 
 class Pass {
-  constructor(fragmentShader, uniforms) {
+  constructor(fragmentShader, uniforms, defines = {}) {
     this.uniforms = uniforms;
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
+      defines,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader,
       uniforms,
@@ -221,11 +222,11 @@ export class AsciiRenderer {
       uRayColor: { value: new THREE.Vector3() }, uRayDir: { value: new THREE.Vector3(0, 1, 0) }, uSunUV: { value: new THREE.Vector2() },
       uGlare: { value: new THREE.Vector3() }, uBacklight: { value: new THREE.Vector3() }, uPetalSpark: { value: 0 },
       ...view, ...palette, ...glyphU,
-    });
+    }, O.shapes.longStroke > 1.001 ? { LONG_STROKES: 1 } : {});
     // fond doux : mêmes couleurs de famille que les glyphes
     this.paint = new Pass(PAINT_FRAG, {
       tData: { value: null }, tCat: { value: null }, tCat2: { value: null }, tCat3: { value: null }, tOriented: { value: null }, tExtra: { value: null },
-      uPaintAmt: { value: O.paintAmount.slice() }, uPaintStrength: { value: O.paintStrength },
+      uPaintAmt: { value: O.paintAmount.slice() }, uPaintStrength: { value: O.paintStrength }, uBody: { value: O.body ?? 0 },
       uExpo: this.state.uniforms.uExpo, uExposure: this.state.uniforms.uExposure, uAerial: this.state.uniforms.uAerial,
       ...palette,
     });
@@ -235,7 +236,8 @@ export class AsciiRenderer {
       tCellCat: { value: null }, tMoment: { value: null }, tCellExtra: { value: null },
       uSdfDots: { value: O.shapes.sdfDots ? 1 : 0 }, uDotRows: { value: O.shapes.dotRows },
       uDotSize: { value: new THREE.Vector2(O.shapes.dot[0], O.shapes.dot[O.shapes.dot.length - 1]) },
-      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 }, uInnerFloor: { value: O.innerFloor ?? 0.5 },
+      uLongStroke: { value: O.shapes.longStroke }, uStrokePx: { value: 1 }, uWarmGlyph: { value: -1 }, tStroke: { value: null }, tAirC: { value: null }, uStrokeLit: { value: 0 }, uInnerFloor: { value: O.innerFloor ?? 0.5 }, uBodyOn: { value: (O.body ?? 0) > 0 ? 1 : 0 }, uBacklitCam: { value: 0 },
+      uFineRows: { value: O.shapes.fineRows ?? 0 }, tScene: { value: null }, tSceneCat: { value: null }, uSSf: { value: 2 }, uFineExpo: { value: 1 },
       uWarmColor: { value: hexToVec3(O.warmColor) }, uSdfMoon: { value: O.sdfMoon ? 1 : 0 },
     });
     this.stroke = new Pass(STROKE_FRAG, { tState: { value: null }, tState2: { value: null }, tCellExtra: { value: null }, uGrid: gridI });
@@ -283,6 +285,8 @@ export class AsciiRenderer {
   /** Force du fond doux (0 = aucun : formes posées sur le ciel), réglée à chaque image (plus faible la nuit). */
   setPaint(strength, strokeLit = 0) {
     this.paint.uniforms.uPaintStrength.value = strength;
+    // corps opaque : même baisse la nuit que le fond doux (rapport à la force de départ)
+    this.paint.uniforms.uBody.value = (this.o.body ?? 0) * (this.o.paintStrength > 0 ? strength / this.o.paintStrength : 1);
     this.composite.uniforms.uStrokeLit.value = strokeLit;
   }
 
@@ -350,6 +354,9 @@ export class AsciiRenderer {
   }
 
   /** Lumière du soleil sur les glyphes : éblouissement, liseré de contre-jour, pétales qui s'allument. */
+  /** La caméra regarde-t-elle vers la lumière (0–1) : contre-jour du corps de la couronne. */
+  setBacklit(v) { this.composite.uniforms.uBacklitCam.value = v; }
+
   setSunLight(glare, backlight, petalSpark, petalGlow) {
     const c = this.composite.uniforms;
     c.uGlare.value.copy(glare);
@@ -632,6 +639,8 @@ export class AsciiRenderer {
     }
     c.tStroke.value = this.strokeRT.texture;
     c.tCellCat.value = this.cellRT.textures[1]; c.tMoment.value = this.cellRT.textures[5]; c.tCellExtra.value = this.cellRT.textures[4];
+    c.tScene.value = this.sceneRT.textures[0]; c.tSceneCat.value = this.sceneRT.textures[1];
+    c.uSSf.value = this.o.supersample; c.uFineExpo.value = this.state.uniforms.uExposure.value * this.state.uniforms.uExpo.value[0];
     this.composite.render(r, null);
 
     r.setRenderTarget(prevTarget);

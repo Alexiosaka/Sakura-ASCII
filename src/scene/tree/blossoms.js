@@ -94,7 +94,10 @@ void main() {
   // grain des pétales : léger, ancré sur la fleur (aucun scintillement), il nuance la grappe
   vec2 q = vec2(dot(vRest, vec3(0.8, 0.35, 0.5)), dot(vRest, vec3(-0.45, 0.85, 0.3)));
   float grain = vnoise(q / 0.09 + 5.7);
-  I *= 0.94 + 0.12 * grain;
+  // session 7 bis : grain à l'échelle des fleurs bien plus marqué (la grappe lisse donnait des « boules ») : fleurs
+  // claires et creux entre elles, ancrés sur la fleur au repos (aucun scintillement)
+  float floret = vnoise(q / 0.045 + 2.1);
+  I *= 0.82 + 0.2 * grain + 0.3 * smoothstep(0.25, 0.85, floret) - 0.08;
   asciiExtra(vec2(1.0, 0.0), 0.0, smoothstep(0.3, 0.7, vnoise(q / 0.1 + 1.3)), 0.0);
   asciiOutX(I, vTone, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), vCov, vFlash);
 }`;

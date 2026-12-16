@@ -33,6 +33,8 @@ window.SAKURA_CONFIG = {
     longStroke: 1,                  // longueur des traits des rameaux et des brins, en hauteur de case (1 = dans la case) ;
                                     //   1.8 = brins fins plus longs qu'une case (coûteux : 30 i/s au couchant en 1080p
                                     //   sur une carte modeste avec les cases fines ; tenu avec CELL_WIDTH 9)
+    fineRows: 2,                    // trame fine des fleurs : ronds empilés par case, chacun éclairé par sa fleur
+                                    //   (0 = un rond par case ; 2 = pas presque carré, l'arbre plus fin que le décor)
     byShape: false,                 // bords de l'écorce et des reliefs : caractère choisi d'après la forme du bord
                                     //   (bords plus nets, mais la roche fourmille en rotation : 19 contre 6 sans, session 6)
   },
@@ -41,6 +43,7 @@ window.SAKURA_CONFIG = {
     strength: 0.35,                 // force du fond (0 = formes sur le ciel, comme avant ; 1 = très présent)
     night: 0.45,                    // la nuit, la force est multipliée par ceci (la nuit reste sombre)
     softness: 1,                    // flou du fond, en sous-échantillons (0 = net)
+    body: 0.32,                     // corps de la couronne et du bois : matière opaque, éclairée (0 = voile d'avant)
   },
 
   // Rampes : paliers de densité, une par famille. Chaque palier est un TABLEAU de caractères ;

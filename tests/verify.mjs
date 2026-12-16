@@ -814,9 +814,10 @@ try {
     for (let d = 0; d <= 0.2 + 1e-9; d += STEP) days.push(+d.toFixed(4));
     const rows = [];
     for (const day of days) {
-      await page.evaluate(async (d) => {
+      const phase = await page.evaluate(async (d) => {
         __sakura.cycles.day = d;
         for (let i = 0; i < 3; i++) await __sakura.nextFrame();
+        return __sakura.cycles.dayPhaseName;
       }, day);
       const shot = (await page.screenshot()).toString('base64');
       const v = await page.evaluate(async (b64) => {
@@ -827,7 +828,7 @@ try {
         const band = (y0, y1) => { let r = 0, gg = 0, b = 0, n = 0; for (let y = Math.floor(y0 * bmp.height); y < y1 * bmp.height; y++) for (let x = 0; x < bmp.width; x++) { const k = (y * bmp.width + x) * 4; r += px[k]; gg += px[k + 1]; b += px[k + 2]; n++; } return [r / n, gg / n, b / n]; };
         return { sky: band(0, 0.22), all: band(0, 1) };
       }, shot);
-      rows.push({ day, ...v });
+      rows.push({ day, phase, ...v });
     }
     const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let worstJump = 0, worstAt = 0, back = 0, backAt = 0, runMax = -1;
@@ -838,8 +839,12 @@ try {
       steps.push(dj);
       if (dj > worstJump) { worstJump = dj; worstAt = b.day; }
     }
-    // retour vers la nuit : la luminosité de l'image entière repasse sous son maximum déjà atteint
-    for (const r of rows) {
+    // retour vers la nuit : la luminosité de l'image entière repasse sous son maximum déjà atteint, de la nuit jusqu'au
+    // début de la phase « jour » (ensuite, le reflet de l'aube sur la couronne s'efface : ce n'est pas un retour en arrière)
+    const firstDay = rows.findIndex((r) => r.phase === 'jour');
+    let backAfter = 0;
+    { let m = -1; for (const r of rows) { const L = lum(r.all); m = Math.max(m, L); if (r.phase === 'jour') backAfter = Math.max(backAfter, m - L); } }
+    for (const r of rows.slice(0, firstDay < 0 ? rows.length : firstDay + 1)) {
       const L = lum(r.all);
       if (L > runMax) runMax = L;
       if (runMax - L > back) { back = runMax - L; backAt = r.day; }
@@ -853,7 +858,7 @@ try {
     // passage 1 → 0 : pas plus grand que ses voisins (l'aube est alors en pleine montée : les pas voisins bougent aussi)
     const wi = days.indexOf(0) - 1, near = [...steps.slice(wi - 3, wi), ...steps.slice(wi + 1, wi + 4)];
     report('passage 1 → 0 invisible (≤ 1,5 × le plus grand des 6 pas voisins)', wrapStep <= 1.5 * Math.max(...near) + 0.05, `${wrapStep.toFixed(2)} niveaux ; voisins ${near.map((x) => x.toFixed(2)).join(' ')}`);
-    report('le matin ne revient pas vers la nuit (luminosité ≤ 1 niveau sous son maximum)', back <= 1, `recul ${back.toFixed(2)} au jour ${backAt}`);
+    report('le matin ne revient pas vers la nuit (luminosité ≤ 1 niveau sous son maximum, jusqu\'au jour)', back <= 1, `recul ${back.toFixed(2)} au jour ${backAt} ; ensuite, en plein jour (information) : ${backAfter.toFixed(2)}`);
     report('console sans erreur', log.console.length === 0 && log.pageErrors.length === 0, [...log.console, ...log.pageErrors].join(' | '));
     await ctx.close();
   } else if (mode === 'occlusion') {

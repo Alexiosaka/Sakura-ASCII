@@ -28,6 +28,7 @@ const shots = [
   ['depart-jour', 0.25, 20, 78], ['depart-couchant', 0.5, 20, 78],
   ['ciel-jour', 0.25, 20, 86], ['ciel-couchant', 0.5, 20, 86],
   ['contrejour', 0.48, 'sun', 84],
+  ['depart-nuit', 0.78, 20, 78], ['depart-aube', 0.01, 20, 78],
 ];
 for (const [label, day, az, polar] of shots) {
   await page.evaluate(([d, a, p]) => {

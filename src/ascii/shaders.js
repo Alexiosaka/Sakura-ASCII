@@ -602,6 +602,7 @@ uniform sampler2D tOriented;
 uniform sampler2D tExtra;
 uniform float uPaintAmt[${CATS}];
 uniform float uPaintStrength;
+uniform float uBody;          // corps opaque de la couronne et du bois (0 = fond doux d'avant)
 uniform float uExpo[${CATS}];
 uniform float uExposure;
 uniform float uAerial;
@@ -626,7 +627,16 @@ void main() {
   vec3 col = cellColor(cat, d.g, I, aer);
   // la part de la famille règle la luminosité du fond ; il couvre le ciel dès qu'elle n'est pas nulle
   float a = d.a * step(1e-3, uPaintAmt[cat]) * (1.0 - petal) * smoothstep(0.0, 0.08, uPaintStrength);
-  oColor = vec4(col * uPaintStrength * uPaintAmt[cat] * a, a);
+  // corps (session 7 bis) : la couronne et le bois ont leur propre matière, une vraie couleur éclairée et opaque (le
+  // fond doux d'avant, à 16 % du rose, valait à peine plus que le ciel : des ronds sur un voile, « vus à travers »)
+  // (volume : le dessus éclairé des lobes monte, le dessous creuse ; la couleur de famille ne varie guère d'elle-même)
+  float k = uBody > 0.0 && (cat == 0 || cat == 1) ? uBody * mix(0.6, 1.08, smoothstep(0.12, 0.85, I)) : uPaintStrength * uPaintAmt[cat];
+  // le corps prend la couleur de l'heure (doré au couchant, bleuté la nuit) : il appartient à la scène, il n'est pas
+  // posé dessus ; les ronds, eux, gardent le rose protégé
+  if (uBody > 0.0 && (cat == 0 || cat == 1)) col = mix(col, col * uTint, 0.3); // (0,5 : saumon à l'aube)
+  // rose du corps plus profond (vers le rose soutenu des fleurs) : les ronds clairs s'en détachent sans éblouir
+  if (uBody > 0.0 && cat == 0) col *= vec3(1.0, 0.74, 0.86);
+  oColor = vec4(col * k * a, a);
 }`;
 
 // Traits longs (session 6) : résumé d'une case en un octet par canal, à la résolution des cases, pour que la
@@ -885,10 +895,21 @@ uniform float uDotRows;       // ronds empilés par case
 uniform vec2 uDotSize;        // diamètre du plus petit et du plus gros rond (part du pas de la trame)
 uniform float uLongStroke;    // longueur des traits des rameaux et des brins (hauteurs de case ; 1 = atlas)
 uniform float uStrokePx;      // épaisseur des traits (px)
-uniform sampler2D tStroke;    // traits longs : résumé par case (passe STROKE_FRAG)
+#ifdef LONG_STROKES
+uniform sampler2D tStroke;    // traits longs : résumé par case (passe STROKE_FRAG) ; compilé seulement s'ils sont actifs
+#endif                        // (la passe finale est à la limite de 16 textures du GPU)
 uniform sampler2D tAirC;      // « air » par case (solide, solide × lointain, intérieur dense de la couronne, z-buffer), linéaire
 uniform float uStrokeLit;     // 0–1 : part de la lumière des traits des montagnes comptée derrière tout solide (couchant)
 uniform float uInnerFloor;    // intérieur de la couronne : plancher = cette part de la luminosité du ciel derrière
+uniform float uBodyOn;        // 1 : corps opaque (textmode bicolore : fond de case = matière de l'objet, silhouette nette)
+uniform float uBacklitCam;    // 0–1 : la caméra regarde vers la lumière (plan horizontal)
+// trame fine des fleurs (session 7 bis) : plusieurs ronds par case, chacun éclairé par la fleur qu'il couvre (lue dans
+// le rendu de la scène, à la résolution des sous-échantillons) : l'arbre est plus fin que le décor
+uniform float uFineRows;      // ronds empilés par case (0 = un rond par case, comme avant)
+uniform sampler2D tScene;     // scène : intensité, ton, éclat, couverture (sous-échantillons)
+uniform sampler2D tSceneCat;  // scène : poids des familles 0–3 (sous-échantillons)
+uniform float uSSf;           // sous-échantillons par côté de case
+uniform float uFineExpo;      // exposition des fleurs (comme la passe d'état)
 uniform float uWarmGlyph;     // indice d'atlas du rond chaud (reflet), -1 = aucun
 uniform float uSdfMoon;       // 1 : ronds de la lune et des étoiles au rayon continu (la lune glisse sans saut)
 uniform vec3 uWarmColor;      // couleur des reflets chauds
@@ -1009,6 +1030,18 @@ void main() {
     // (sans le halo du soleil : la couronne n'y blanchit pas ; partout où la couronne ou le bois couvrent, qu'une
     // montagne soit derrière ou non : sinon l'intérieur changeait au passage de la crête)
     vec3 pcIn = mix(pc, notDarker(pc, sky.rgb * uInnerFloor), occF);
+    if (uBodyOn > 0.5) {
+      // corps opaque : le fond de chaque case est la matière de l'objet de devant ; silhouette nette, anticrénelée au
+      // pixel (seuil de la couverture lissée), sans halo ni anneau relevé ; un trou montre l'arrière-plan tel quel.
+      // Aucun liseré sombre possible : un pixel de bord ne mêle que le corps et ce qui est derrière.
+      // contre-jour (soleil bas devant la caméra) : le corps de la couronne et du bois passe un peu à l'ombre (on voit
+      // sa face non éclairée). Essayé et retiré : un liseré doré sur ses bords (contour néon, « masque »)
+      float cj = uBacklitCam * smoothstep(0.02, 0.25, lum(uBacklight));
+      pc *= mix(1.0, 0.72, cj * occF);
+      float w = max(fwidth(pt.a) * 0.7, 0.03);
+      float Ab = max(inner, smoothstep(0.5 - w, 0.5 + w, pt.a));
+      col = mix(col, pc, mix(A, Ab, front)); // (le sol, devant rien, garde son fondu)
+    } else
     col = mix(col, mix(pcIn, notDarker(pcIn, behindF), front * floorW), A);
   }
   // masque des rayons : solides proches, serré sur la silhouette (air par case, bilinéaire)
@@ -1048,7 +1081,33 @@ void main() {
     float a = 0.0, warm = 0.0;
     ivec2 src = cell; // case dont la forme couvre ce pixel
     bool longOn = uLongStroke > 1.001;
-    if (g >= 0.0 && !(longOn && isLongStroke(st, st2))) {
+    float fineI = -1.0;
+    if (uFineRows > 0.5 && uSdfDots > 0.5 && int(st.y + 0.5) == 0 && (g >= 0.0 || st.x < 0.5)) {
+      // trame fine : uFineRows ronds par case, pas presque carré ; rayon et éclat de chacun pris sur les fleurs qu'il
+      // couvre (moyenne des sous-échantillons de sa rangée) : continu, sans palier, sans case qui bascule
+      vec2 pIn = vec2(inPx) + 0.5;
+      float rowH = float(uCellPx.y) / uFineRows;
+      float kr = min(floor(pIn.y / rowH), uFineRows - 1.0);
+      vec2 c = vec2(0.5 * float(uCellPx.x), (kr + 0.5) * rowH);
+      int ss = int(uSSf + 0.5);
+      int qy = int((float(cell.y) + (kr + 0.5) / uFineRows) * uSSf);
+      float sI = 0.0, sW = 0.0;
+      for (int i = 0; i < 4; i++) {
+        if (i >= ss) break;
+        ivec2 q = ivec2(cell.x * ss + i, qy);
+        vec4 sd = texelFetch(tScene, q, 0);
+        float bw = texelFetch(tSceneCat, q, 0).r * sd.a;
+        sI += sd.r * bw; sW += bw;
+      }
+      float cover = sW / uSSf;
+      if (cover > 0.15) {
+        fineI = clamp(sI / sW * uFineExpo, 0.0, 1.0);
+        float pitch = min(float(uCellPx.x), rowH);
+        // (diamètre de 0,3 à 0,95 du pas : dans la lumière, les ronds se touchent presque et portent le modelé)
+        float r = 0.5 * pitch * mix(0.3, 0.95, smoothstep(0.15, 0.9, fineI)) * smoothstep(0.15, 0.75, cover); // (fondu large : pas de rond qui naît d'un coup au bord d'une grappe)
+        a = clamp(r - length(pIn - c) + 0.5, 0.0, 1.0);
+      }
+    } else if (g >= 0.0 && !(longOn && isLongStroke(st, st2))) {
       int fdot = int(st.y + 0.5);
       if ((uSdfDots > 0.5 && fdot == 0) || (uSdfMoon > 0.5 && fdot == 3)) {
         a = sdfDot(cell, st.z, vec2(inPx) + 0.5);
@@ -1059,6 +1118,7 @@ void main() {
         warm = t.r > 0.0 ? clamp((t.r - t.b) / t.r, 0.0, 1.0) : 0.0; // rond chaud : dessiné en jaune
       }
     }
+#ifdef LONG_STROKES
     if (longOn && texelFetch(tStroke, cell, 0).b > 0.5) {
       // traits longs : ceux des cases voisines peuvent passer sur ce pixel
       vec2 pc = vec2(px) + 0.5;
@@ -1072,14 +1132,16 @@ void main() {
       }
       if (src != cell) { st = texelFetch(tState, src, 0); st2 = texelFetch(tState2, src, 0); }
     }
+#endif
     if (a > 0.0) {
       {
         vec4 aux = texelFetch(tAux, src, 0);
         bool petal = isPetal(st.w);
-        vec3 gc = petal ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, st.z, aux.w);
+        float dI = fineI >= 0.0 ? fineI : st.z; // trame fine : la lumière de la fleur sous ce rond
+        vec3 gc = petal ? petalColor(aux.x, st.z, st.w > 5.5) : cellColor(int(st.y + 0.5), aux.x, dI, aux.w);
         float glare = sky.a;
         // ronds des fleurs : l'éclat suit la lumière (plus contrasté que la couleur seule), comme leur taille
-        if (int(st.y + 0.5) == 0 && !petal) gc *= mix(0.6, 1.1, smoothstep(0.2, 0.9, st.z));
+        if (int(st.y + 0.5) == 0 && !petal) gc *= fineI >= 0.0 ? mix(0.5, 1.0, smoothstep(0.15, 0.9, dI)) : mix(0.6, 1.1, smoothstep(0.2, 0.9, dI));
         // reflet chaud : quelques ronds des fleurs, les plus éclairés, tirent vers l'or
         gc = mix(gc, uWarmColor * (0.8 + 0.4 * st.z), warm * 0.8);
         // éblouissement : près du soleil, les glyphes s'éclaircissent et blanchissent un peu
